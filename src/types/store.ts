@@ -32,6 +32,8 @@ export interface Product {
   compareAtPrice?: number;
   images: string[];
   cutoutImage?: string;
+  imagePublicId?: string;
+  cutoutPublicId?: string;
   hookAnchorX?: number;
   badge?: ProductBadge;
   descriptionAr: string;
@@ -150,6 +152,9 @@ export interface Order {
   address: string;
   notes?: string;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  paymentProofUrl?: string;
+  stockRestored?: boolean;
   depositPaid: number;
   items: OrderItem[];
   subtotal: number;
@@ -174,4 +179,35 @@ export interface CustomerProfile {
   name: string;
   phone: string;
   governorate: string;
+}
+
+export interface Coupon {
+  code: string;
+  type: "percent" | "fixed";
+  value: number;
+  minOrder: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: string;
+  active: boolean;
+}
+
+export interface ContactMessage {
+  id: string;
+  name: string;
+  phone: string;
+  message: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface CustomerReview {
+  id: string;
+  name: string;
+  city: string;
+  piece: string;
+  rating: number;
+  quote: string;
+  active: boolean;
+  createdAt?: string;
 }

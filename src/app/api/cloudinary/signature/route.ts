@@ -1,38 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
+import { verifyAdminBearerToken } from "@/lib/firebaseAdmin";
+import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 
 const ALLOWED_FOLDERS = new Set(["riva-step/products", "riva-step/cutouts"]);
 
-async function verifyFirebaseAdminToken(idToken: string): Promise<boolean> {
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
-  if (!apiKey || !idToken) return false;
-
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ idToken }),
-      cache: "no-store",
-    }
-  );
-  if (!res.ok) return false;
-  const data = (await res.json()) as { users?: Array<{ localId?: string }> };
-  return Boolean(data.users && data.users.length > 0 && data.users[0].localId);
-}
-
 export async function POST(req: NextRequest) {
   try {
-    const authHeader = req.headers.get("authorization") || "";
-    const token = authHeader.startsWith("Bearer ")
-      ? authHeader.slice(7).trim()
-      : "";
+    const ip = getClientIp(req.headers);
+    const rl = await checkRateLimit(`cloud-sig:${ip}`, 25, 60);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "تم تجاوز الحد المسموح للطلبات، انتظر قليلاً" },
+        { status: 429 }
+      );
+    }
 
-    const valid = await verifyFirebaseAdminToken(token);
-    if (!valid) {
-      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
+    const admin = await verifyAdminBearerToken(req.headers.get("authorization"));
+    if (!admin) {
+      return NextResponse.json({ error: "غير مصرح — صلاحية أدمن مطلوبة" }, { status: 401 });
     }
 
     const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;

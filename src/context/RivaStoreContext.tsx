@@ -8,21 +8,35 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import {
-  onAuthStateChanged,
-} from "firebase/auth";
+import { onAuthStateChanged } from "firebase/auth";
 import { getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
 import {
+  deleteCloudinaryImage,
+  extractCloudinaryPublicId,
+} from "@/lib/cloudinary";
+import { trackEvent } from "@/lib/analytics";
+import { generateOrderCode } from "@/lib/validation";
+import {
   batchSaveProductOrder,
+  deleteCouponFromFirestore,
+  deleteMessageFromFirestore,
   deleteOrderFromFirestore,
   deleteProductFromFirestore,
+  deleteReviewFromFirestore,
+  fetchCouponByCodeFromFirestore,
+  markMessageReadInFirestore,
   saveConfigDoc,
+  saveCouponToFirestore,
   saveOrderToFirestore,
   saveProductToFirestore,
+  saveReviewToFirestore,
   seedFirestoreWithDefaults,
   subscribeConfigDoc,
+  subscribeCoupons,
+  subscribeMessages,
   subscribeOrders,
   subscribeProducts,
+  subscribeReviews,
   updateOrderStatusInFirestore,
   updateProductInFirestore,
 } from "@/lib/firestoreStore";
@@ -36,7 +50,10 @@ import {
 } from "@/data/seed";
 import type {
   CartItem,
+  ContactMessage,
+  Coupon,
   CustomerProfile,
+  CustomerReview,
   Department,
   HomeMerchandising,
   LookPairing,
@@ -52,6 +69,54 @@ import type {
 
 const STORAGE_KEY = "riva_step_state_v4";
 
+export const DEFAULT_REVIEWS: CustomerReview[] = [
+  {
+    id: "rev-1",
+    name: "Nourhan M.",
+    city: "Cairo",
+    piece: "Riva Crescent Wine",
+    rating: 5,
+    quote:
+      "The leather grain and champagne clasp look like a boutique piece twice the price. Arrived in two days.",
+    active: true,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  },
+  {
+    id: "rev-2",
+    name: "Farida K.",
+    city: "Alexandria",
+    piece: "Adidas Samba Cream",
+    rating: 5,
+    quote:
+      "True to EU 38 size and surprisingly light on the foot. Inspecting with the courier gave me full peace of mind.",
+    active: true,
+    createdAt: "2026-12-11T10:00:00.000Z",
+  },
+  {
+    id: "rev-3",
+    name: "Salma A.",
+    city: "Giza",
+    piece: "Ivory Quilted Chain",
+    rating: 5,
+    quote:
+      "Packaging was pristine and the ivory shade is warm, not stark white. My favorite evening bag right now.",
+    active: true,
+    createdAt: "2026-12-12T10:00:00.000Z",
+  },
+];
+
+const DEFAULT_COUPONS: Coupon[] = [
+  {
+    code: "RIVA10",
+    type: "percent",
+    value: 10,
+    minOrder: 0,
+    maxUses: 0,
+    usedCount: 0,
+    active: true,
+  },
+];
+
 interface PersistedState {
   products: Product[];
   orders: Order[];
@@ -59,6 +124,9 @@ interface PersistedState {
   settings: SiteSettings;
   merchandising: HomeMerchandising;
   lookPairings: LookPairing[];
+  coupons: Coupon[];
+  reviews: CustomerReview[];
+  messages: ContactMessage[];
   cart: CartItem[];
   wishlist: string[];
   customer: CustomerProfile | null;
@@ -71,6 +139,9 @@ const DEFAULT_PERSISTED: PersistedState = {
   settings: SEED_SETTINGS,
   merchandising: SEED_MERCHANDISING,
   lookPairings: SEED_LOOK_PAIRINGS,
+  coupons: DEFAULT_COUPONS,
+  reviews: DEFAULT_REVIEWS,
+  messages: [],
   cart: [],
   wishlist: ["bag-riva-crescent-burgundy", "shoe-adidas-samba-cream"],
   customer: null,
@@ -85,6 +156,8 @@ export interface PlaceOrderPayload {
   address: string;
   notes?: string;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  paymentProofUrl?: string;
   source?: OrderSource;
   depositPaid?: number;
 }
@@ -101,15 +174,19 @@ interface RivaStoreContextValue {
   cloudMode: "firebase" | "local";
   products: Product[];
   orders: Order[];
+  ordersLimit: number;
+  loadMoreOrders: () => void;
   shipping: ShippingConfig;
   settings: SiteSettings;
   merchandising: HomeMerchandising;
   lookPairings: LookPairing[];
+  coupons: Coupon[];
+  reviews: CustomerReview[];
+  messages: ContactMessage[];
   cart: CartItem[];
   wishlist: string[];
   customer: CustomerProfile | null;
 
-  // Derived cart metrics
   cartCount: number;
   subtotal: number;
   discountAmount: number;
@@ -120,7 +197,6 @@ interface RivaStoreContextValue {
   removePromo: () => void;
   calculateShipping: (governorateName: string, afterDiscountSubtotal?: number) => number;
 
-  // Cart & UI state
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
   searchOpen: boolean;
@@ -130,7 +206,6 @@ interface RivaStoreContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
 
-  // Storefront actions
   addToCart: (product: Product, variantLabel: string, qty?: number, openDrawer?: boolean) => void;
   removeFromCart: (productId: string, variantLabel: string) => void;
   updateCartQty: (productId: string, variantLabel: string, qty: number) => void;
@@ -138,11 +213,11 @@ interface RivaStoreContextValue {
   toggleWishlist: (productId: string) => void;
   isWishlisted: (productId: string) => boolean;
   placeOrder: (payload: PlaceOrderPayload) => Order;
+  placeOrderAsync: (payload: PlaceOrderPayload) => Promise<Order>;
   findOrders: (query: string) => Order[];
   loginCustomer: (name: string, phone: string, governorate?: string) => void;
   logoutCustomer: () => void;
 
-  // Admin actions
   addProduct: (product: Omit<Product, "id" | "createdAt">) => Product;
   updateProduct: (id: string, patch: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
@@ -156,17 +231,66 @@ interface RivaStoreContextValue {
   updateSiteSettings: (next: SiteSettings) => void;
   updateMerchandising: (next: HomeMerchandising) => void;
   updateDepartmentShopOrder: (department: Department, orderedIds: string[]) => void;
+
+  saveCoupon: (coupon: Coupon) => void;
+  deleteCoupon: (code: string) => void;
+  saveReview: (review: CustomerReview) => void;
+  deleteReview: (id: string) => void;
+  markMessageRead: (id: string, read: boolean) => void;
+  deleteMessage: (id: string) => void;
+
   seedCloudDatabase: () => Promise<void>;
   resetDemoData: () => void;
 }
 
-const RivaStoreContext = createContext<RivaStoreContextValue | undefined>(undefined);
+const RivaStoreContext = createContext<RivaStoreContextValue | undefined>(
+  undefined
+);
+
+function parseShoeSize(variantLabel?: string): number | null {
+  if (!variantLabel) return null;
+  const m = variantLabel.match(/\d{2}/);
+  return m ? Number(m[0]) : null;
+}
+
+function adjustProductsStock(
+  products: Product[],
+  items: OrderItem[],
+  direction: -1 | 1
+): Product[] {
+  return products.map((p) => {
+    const matched = items.filter((it) => it.productId === p.id);
+    if (matched.length === 0) return p;
+
+    if (p.department === "shoes" && p.shoeSpecs?.sizes) {
+      const nextSizes = p.shoeSpecs.sizes.map((s) => ({ ...s }));
+      for (const it of matched) {
+        const sizeNum = parseShoeSize(it.variantLabel);
+        const entry = nextSizes.find((x) => x.size === sizeNum);
+        if (entry) {
+          entry.stock = Math.max(0, entry.stock + direction * it.qty);
+        }
+      }
+      const nextStock = nextSizes.reduce((acc, x) => acc + x.stock, 0);
+      return {
+        ...p,
+        stock: nextStock,
+        shoeSpecs: { ...p.shoeSpecs, sizes: nextSizes },
+      };
+    }
+
+    const delta = matched.reduce((acc, it) => acc + it.qty, 0);
+    return { ...p, stock: Math.max(0, p.stock + direction * delta) };
+  });
+}
 
 export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(DEFAULT_PERSISTED);
   const [hydrated, setHydrated] = useState(false);
+  const [ordersLimit, setOrdersLimit] = useState(50);
 
   const [promoCode, setPromoCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [promoApplied, setPromoApplied] = useState(false);
   const [promoError, setPromoError] = useState("");
 
@@ -218,6 +342,9 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
           settings: hydratedSettings,
           merchandising: parsed.merchandising ?? SEED_MERCHANDISING,
           lookPairings: parsed.lookPairings ?? SEED_LOOK_PAIRINGS,
+          coupons: parsed.coupons?.length ? parsed.coupons : DEFAULT_COUPONS,
+          reviews: parsed.reviews?.length ? parsed.reviews : DEFAULT_REVIEWS,
+          messages: parsed.messages ?? [],
           cart: parsed.cart ?? [],
           wishlist: parsed.wishlist ?? [],
           customer: parsed.customer ?? null,
@@ -254,7 +381,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // Cloud Firestore real-time synchronization (when Firebase env vars are configured)
+  // Cloud Firestore real-time synchronization
   useEffect(() => {
     if (!hydrated || !isFirebaseConfigured) return;
 
@@ -279,8 +406,14 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({ ...prev, merchandising: data }));
       }
     );
+    const unsubReviews = subscribeReviews((items) => {
+      setState((prev) => ({ ...prev, reviews: items }));
+    });
 
     let unsubOrders: (() => void) | null = null;
+    let unsubCoupons: (() => void) | null = null;
+    let unsubMessages: (() => void) | null = null;
+
     const auth = getFirebaseAuth();
     const unsubAuth = auth
       ? onAuthStateChanged(auth, (fbUser) => {
@@ -288,9 +421,30 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             unsubOrders();
             unsubOrders = null;
           }
+          if (unsubCoupons) {
+            unsubCoupons();
+            unsubCoupons = null;
+          }
+          if (unsubMessages) {
+            unsubMessages();
+            unsubMessages = null;
+          }
           if (fbUser) {
-            unsubOrders = subscribeOrders((items) => {
-              setState((prev) => ({ ...prev, orders: items }));
+            unsubOrders = subscribeOrders(
+              (items) => {
+                setState((prev) => ({ ...prev, orders: items }));
+              },
+              undefined,
+              ordersLimit
+            );
+            unsubCoupons = subscribeCoupons((items) => {
+              setState((prev) => ({
+                ...prev,
+                coupons: items.length ? items : prev.coupons,
+              }));
+            });
+            unsubMessages = subscribeMessages((items) => {
+              setState((prev) => ({ ...prev, messages: items }));
             });
           }
         })
@@ -301,10 +455,17 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       unsubShipping();
       unsubSettings();
       unsubMerch();
+      unsubReviews();
       if (unsubOrders) unsubOrders();
+      if (unsubCoupons) unsubCoupons();
+      if (unsubMessages) unsubMessages();
       if (unsubAuth) unsubAuth();
     };
-  }, [hydrated]);
+  }, [hydrated, ordersLimit]);
+
+  const loadMoreOrders = useCallback(() => {
+    setOrdersLimit((prev) => prev + 50);
+  }, []);
 
   const cartCount = useMemo(
     () => state.cart.reduce((acc, item) => acc + item.qty, 0),
@@ -317,40 +478,117 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const discountAmount = useMemo(() => {
-    if (!promoApplied || !state.settings.promoActive) return 0;
+    if (!promoApplied) return 0;
+    if (appliedCoupon && appliedCoupon.active) {
+      if (subtotal < (appliedCoupon.minOrder || 0)) return 0;
+      return appliedCoupon.type === "fixed"
+        ? Math.min(subtotal, Math.round(appliedCoupon.value))
+        : Math.round((subtotal * appliedCoupon.value) / 100);
+    }
+    if (!state.settings.promoActive) return 0;
     return Math.round((subtotal * state.settings.promoDiscountPercent) / 100);
-  }, [promoApplied, subtotal, state.settings.promoActive, state.settings.promoDiscountPercent]);
+  }, [
+    promoApplied,
+    appliedCoupon,
+    subtotal,
+    state.settings.promoActive,
+    state.settings.promoDiscountPercent,
+  ]);
 
   const applyPromo = useCallback(
     (code: string) => {
       const clean = code.trim().toUpperCase();
-      const target = state.settings.promoCode.trim().toUpperCase();
-      if (!state.settings.promoActive || !target) {
-        setPromoError("No active promo code");
-        return;
-      }
-      if (clean === target) {
-        setPromoCode(clean);
-        setPromoApplied(true);
-        setPromoError("");
-        showToast(`Promo ${clean} applied (${state.settings.promoDiscountPercent}% off)`);
-      } else {
-        setPromoApplied(false);
-        setPromoError("Invalid promo code");
-      }
+      if (!clean) return;
+
+      const evaluateCoupon = (coupon: Coupon | null) => {
+        if (coupon && coupon.active) {
+          if (
+            coupon.expiresAt &&
+            new Date(coupon.expiresAt).getTime() < Date.now()
+          ) {
+            setPromoApplied(false);
+            setAppliedCoupon(null);
+            setPromoError("Promo code has expired");
+            return true;
+          }
+          if (coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
+            setPromoApplied(false);
+            setAppliedCoupon(null);
+            setPromoError("Promo code usage limit reached");
+            return true;
+          }
+          if (coupon.minOrder > 0 && subtotal < coupon.minOrder) {
+            setPromoApplied(false);
+            setAppliedCoupon(null);
+            setPromoError(`Minimum order EGP ${coupon.minOrder} required`);
+            return true;
+          }
+          setPromoCode(coupon.code);
+          setAppliedCoupon(coupon);
+          setPromoApplied(true);
+          setPromoError("");
+          showToast(
+            coupon.type === "fixed"
+              ? `Promo ${coupon.code} applied (EGP ${coupon.value} off)`
+              : `Promo ${coupon.code} applied (${coupon.value}% off)`
+          );
+          return true;
+        }
+        return false;
+      };
+
+      const localMatch = state.coupons.find((c) => c.code === clean) ?? null;
+      if (evaluateCoupon(localMatch)) return;
+
+      const checkRemoteAndLegacy = async () => {
+        if (isFirebaseConfigured) {
+          try {
+            const remote = await fetchCouponByCodeFromFirestore(clean);
+            if (evaluateCoupon(remote)) return;
+          } catch {
+            // fall through to legacy
+          }
+        }
+
+        const target = state.settings.promoCode.trim().toUpperCase();
+        if (state.settings.promoActive && target && clean === target) {
+          setPromoCode(clean);
+          setAppliedCoupon(null);
+          setPromoApplied(true);
+          setPromoError("");
+          showToast(
+            `Promo ${clean} applied (${state.settings.promoDiscountPercent}% off)`
+          );
+        } else {
+          setPromoApplied(false);
+          setAppliedCoupon(null);
+          setPromoError("Invalid promo code");
+        }
+      };
+
+      void checkRemoteAndLegacy();
     },
-    [state.settings.promoActive, state.settings.promoCode, state.settings.promoDiscountPercent, showToast]
+    [
+      state.coupons,
+      state.settings.promoActive,
+      state.settings.promoCode,
+      state.settings.promoDiscountPercent,
+      subtotal,
+      showToast,
+    ]
   );
 
   const removePromo = useCallback(() => {
     setPromoCode("");
+    setAppliedCoupon(null);
     setPromoApplied(false);
     setPromoError("");
   }, []);
 
   const calculateShipping = useCallback(
     (governorateName: string, afterDiscountSubtotal?: number) => {
-      const amount = afterDiscountSubtotal ?? Math.max(0, subtotal - discountAmount);
+      const amount =
+        afterDiscountSubtotal ?? Math.max(0, subtotal - discountAmount);
       if (
         state.shipping.freeShippingEnabled &&
         amount >= state.shipping.freeShippingThreshold &&
@@ -384,7 +622,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             department: product.department,
             nameAr: product.nameAr,
             nameEn: product.nameEn,
-            image: product.images[0] || "/images/bags/bag-burgundy-crescent.jpg",
+            image:
+              product.images[0] || "/images/bags/bag-burgundy-crescent.jpg",
             price: product.price,
             variantLabel,
             qty,
@@ -392,20 +631,29 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         }
         return { ...prev, cart: nextCart };
       });
+      trackEvent("AddToCart", {
+        content_name: product.nameEn,
+        content_ids: [product.id],
+        value: product.price * qty,
+        num_items: qty,
+      });
       showToast(`Added "${product.nameEn}" to bag`);
       if (openDrawer) setCartOpen(true);
     },
     [showToast]
   );
 
-  const removeFromCart = useCallback((productId: string, variantLabel: string) => {
-    setState((prev) => ({
-      ...prev,
-      cart: prev.cart.filter(
-        (c) => !(c.productId === productId && c.variantLabel === variantLabel)
-      ),
-    }));
-  }, []);
+  const removeFromCart = useCallback(
+    (productId: string, variantLabel: string) => {
+      setState((prev) => ({
+        ...prev,
+        cart: prev.cart.filter(
+          (c) => !(c.productId === productId && c.variantLabel === variantLabel)
+        ),
+      }));
+    },
+    []
+  );
 
   const updateCartQty = useCallback(
     (productId: string, variantLabel: string, qty: number) => {
@@ -416,7 +664,9 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({
         ...prev,
         cart: prev.cart.map((c) =>
-          c.productId === productId && c.variantLabel === variantLabel ? { ...c, qty } : c
+          c.productId === productId && c.variantLabel === variantLabel
+            ? { ...c, qty }
+            : c
         ),
       }));
     },
@@ -448,21 +698,13 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     [state.wishlist]
   );
 
-  const nextOrderId = useCallback((ordersList: Order[]) => {
-    const nums = ordersList
-      .map((o) => parseInt(o.id.replace(/\D/g, ""), 10))
-      .filter((n) => !Number.isNaN(n));
-    const maxNum = nums.length ? Math.max(...nums) : 1041;
-    return `RV-${maxNum + 1}`;
-  }, []);
-
   const placeOrder = useCallback(
     (payload: PlaceOrderPayload): Order => {
       const afterDiscount = Math.max(0, subtotal - discountAmount);
       const shippingFee = calculateShipping(payload.governorate, afterDiscount);
       const total = afterDiscount + shippingFee;
       const newOrder: Order = {
-        id: nextOrderId(state.orders),
+        id: generateOrderCode(),
         createdAt: new Date().toISOString(),
         status: "new",
         source: payload.source ?? "website",
@@ -474,6 +716,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         address: payload.address,
         notes: payload.notes,
         paymentMethod: payload.paymentMethod,
+        paymentReference: payload.paymentReference,
+        paymentProofUrl: payload.paymentProofUrl,
         depositPaid: payload.depositPaid ?? 0,
         items: state.cart.map((c) => ({
           productId: c.productId,
@@ -493,6 +737,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       };
       setState((prev) => ({
         ...prev,
+        products: adjustProductsStock(prev.products, newOrder.items, -1),
         orders: [newOrder, ...prev.orders],
         cart: [],
       }));
@@ -508,8 +753,6 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       subtotal,
       discountAmount,
       calculateShipping,
-      nextOrderId,
-      state.orders,
       state.cart,
       promoApplied,
       promoCode,
@@ -517,14 +760,76 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const placeOrderAsync = useCallback(
+    async (payload: PlaceOrderPayload): Promise<Order> => {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: payload.customerName,
+          customerPhone: payload.customerPhone,
+          altPhone: payload.altPhone,
+          governorate: payload.governorate,
+          city: payload.city,
+          address: payload.address,
+          notes: payload.notes,
+          paymentMethod: payload.paymentMethod,
+          paymentReference: payload.paymentReference,
+          paymentProofUrl: payload.paymentProofUrl,
+          promoCode: promoApplied ? promoCode : undefined,
+          items: state.cart.map((c) => ({
+            productId: c.productId,
+            variantLabel: c.variantLabel,
+            qty: c.qty,
+          })),
+        }),
+      });
+
+      const data = (await res.json()) as {
+        order?: Order;
+        mode?: "server" | "client_persist";
+        error?: string;
+      };
+
+      if (!res.ok || !data.order) {
+        throw new Error(data.error || "Unable to complete order right now.");
+      }
+
+      const order = data.order;
+      if (data.mode === "client_persist" && isFirebaseConfigured) {
+        await saveOrderToFirestore(order);
+      }
+
+      setState((prev) => ({
+        ...prev,
+        products: adjustProductsStock(prev.products, order.items, -1),
+        orders: [order, ...prev.orders.filter((o) => o.id !== order.id)],
+        cart: [],
+      }));
+
+      trackEvent("Purchase", {
+        order_id: order.id,
+        value: order.total,
+        content_ids: order.items.map((i) => i.productId),
+        num_items: order.items.reduce((s, i) => s + i.qty, 0),
+      });
+
+      removePromo();
+      return order;
+    },
+    [state.cart, promoApplied, promoCode, removePromo]
+  );
+
   const findOrders = useCallback(
-    (query: string) => {
-      const q = query.trim().toLowerCase();
+    (queryStr: string) => {
+      const q = queryStr.trim().toLowerCase();
       if (!q) return [];
       return state.orders.filter(
         (o) =>
           o.id.toLowerCase().includes(q) ||
-          o.customerPhone.replace(/\s+/g, "").includes(q.replace(/\s+/g, "")) ||
+          o.customerPhone
+            .replace(/\s+/g, "")
+            .includes(q.replace(/\s+/g, "")) ||
           o.customerName.toLowerCase().includes(q)
       );
     },
@@ -537,14 +842,14 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         ...prev,
         customer: { name, phone, governorate },
       }));
-      showToast(`Welcome, ${name}`);
+      showToast(`Details saved for ${name}`);
     },
     [showToast]
   );
 
   const logoutCustomer = useCallback(() => {
     setState((prev) => ({ ...prev, customer: null }));
-    showToast("Signed out");
+    showToast("Saved details cleared");
   }, [showToast]);
 
   const addProduct = useCallback(
@@ -571,9 +876,37 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateProduct = useCallback(
     (id: string, patch: Partial<Product>) => {
+      const prevProduct = state.products.find((p) => p.id === id);
+      if (prevProduct) {
+        const oldMainPublicId =
+          prevProduct.imagePublicId ||
+          extractCloudinaryPublicId(prevProduct.images[0]);
+        const newMainUrl = patch.images?.[0];
+        if (
+          oldMainPublicId &&
+          newMainUrl &&
+          newMainUrl !== prevProduct.images[0]
+        ) {
+          void deleteCloudinaryImage(oldMainPublicId);
+        }
+
+        const oldCutoutPublicId =
+          prevProduct.cutoutPublicId ||
+          extractCloudinaryPublicId(prevProduct.cutoutImage);
+        if (
+          oldCutoutPublicId &&
+          patch.cutoutImage !== undefined &&
+          patch.cutoutImage !== prevProduct.cutoutImage
+        ) {
+          void deleteCloudinaryImage(oldCutoutPublicId);
+        }
+      }
+
       setState((prev) => ({
         ...prev,
-        products: prev.products.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+        products: prev.products.map((p) =>
+          p.id === id ? { ...p, ...patch } : p
+        ),
       }));
       if (isFirebaseConfigured) {
         void updateProductInFirestore(id, patch).catch(() => {
@@ -582,17 +915,38 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       }
       showToast("تم تحديث بيانات المنتج");
     },
-    [showToast]
+    [state.products, showToast]
   );
 
   const deleteProduct = useCallback(
     (id: string) => {
+      const target = state.products.find((p) => p.id === id);
+      if (target) {
+        const mainPub =
+          target.imagePublicId || extractCloudinaryPublicId(target.images[0]);
+        const cutoutPub =
+          target.cutoutPublicId ||
+          extractCloudinaryPublicId(target.cutoutImage);
+        if (mainPub) void deleteCloudinaryImage(mainPub);
+        if (cutoutPub) void deleteCloudinaryImage(cutoutPub);
+      }
+
       const nextMerch: HomeMerchandising = {
-        heroRailProductIds: state.merchandising.heroRailProductIds.filter((x) => x !== id),
-        shoesStageProductIds: state.merchandising.shoesStageProductIds.filter((x) => x !== id),
-        bestSellerIds: state.merchandising.bestSellerIds.filter((x) => x !== id),
-        newArrivalIds: state.merchandising.newArrivalIds.filter((x) => x !== id),
-        editorsPickIds: state.merchandising.editorsPickIds.filter((x) => x !== id),
+        heroRailProductIds: state.merchandising.heroRailProductIds.filter(
+          (x) => x !== id
+        ),
+        shoesStageProductIds: state.merchandising.shoesStageProductIds.filter(
+          (x) => x !== id
+        ),
+        bestSellerIds: state.merchandising.bestSellerIds.filter(
+          (x) => x !== id
+        ),
+        newArrivalIds: state.merchandising.newArrivalIds.filter(
+          (x) => x !== id
+        ),
+        editorsPickIds: state.merchandising.editorsPickIds.filter(
+          (x) => x !== id
+        ),
       };
       setState((prev) => ({
         ...prev,
@@ -609,7 +963,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       }
       showToast("تم حذف المنتج");
     },
-    [state.merchandising, showToast]
+    [state.products, state.merchandising, showToast]
   );
 
   const toggleProductActive = useCallback(
@@ -642,7 +996,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
           ? payload.shippingOverride
           : calculateShipping(payload.governorate, afterDisc);
       const created: Order = {
-        id: nextOrderId(state.orders),
+        id: generateOrderCode(),
         createdAt: new Date().toISOString(),
         status: payload.status ?? "confirmed",
         source: payload.source ?? "whatsapp",
@@ -654,6 +1008,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         address: payload.address,
         notes: payload.notes,
         paymentMethod: payload.paymentMethod,
+        paymentReference: payload.paymentReference,
+        paymentProofUrl: payload.paymentProofUrl,
         depositPaid: payload.depositPaid ?? 0,
         items: payload.items,
         subtotal: sub,
@@ -661,35 +1017,103 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         shippingFee: shipFee,
         total: afterDisc + shipFee,
       };
+      const updatedProducts = adjustProductsStock(
+        state.products,
+        created.items,
+        -1
+      );
       setState((prev) => ({
         ...prev,
+        products: updatedProducts,
         orders: [created, ...prev.orders],
       }));
       if (isFirebaseConfigured) {
         void saveOrderToFirestore(created).catch(() => {
           showToast("تعذر حفظ الأوردر سحابياً");
         });
+        // Sync updated stock for touched products
+        for (const it of created.items) {
+          const updatedProd = updatedProducts.find((p) => p.id === it.productId);
+          if (updatedProd) {
+            void updateProductInFirestore(updatedProd.id, {
+              stock: updatedProd.stock,
+              shoeSpecs: updatedProd.shoeSpecs,
+            }).catch(() => undefined);
+          }
+        }
       }
       showToast(`تم إنشاء الأوردر ${created.id} بنجاح`);
       return created;
     },
-    [calculateShipping, nextOrderId, state.orders, showToast]
+    [calculateShipping, state.products, showToast]
   );
 
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
+      const existing = state.orders.find((o) => o.id === orderId);
+      const wasCancelled = existing?.status === "cancelled";
+      const becomingCancelled = status === "cancelled";
+
+      let nextProducts = state.products;
+      let stockRestoredFlag = existing?.stockRestored;
+
+      if (existing && !wasCancelled && becomingCancelled && !existing.stockRestored) {
+        nextProducts = adjustProductsStock(state.products, existing.items, 1);
+        stockRestoredFlag = true;
+      } else if (existing && wasCancelled && !becomingCancelled && existing.stockRestored) {
+        nextProducts = adjustProductsStock(state.products, existing.items, -1);
+        stockRestoredFlag = false;
+      }
+
       setState((prev) => ({
         ...prev,
-        orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status } : o)),
+        products: nextProducts,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? { ...o, status, stockRestored: stockRestoredFlag }
+            : o
+        ),
       }));
+
       if (isFirebaseConfigured) {
-        void updateOrderStatusInFirestore(orderId, status).catch(() => {
-          showToast("تعذر تحديث حالة الأوردر سحابياً");
-        });
+        const syncStatus = async () => {
+          try {
+            const token = await getFirebaseAuth()?.currentUser?.getIdToken();
+            if (token) {
+              const res = await fetch("/api/orders/status", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ orderId, status }),
+              });
+              const data = (await res.json()) as { mode?: string };
+              if (res.ok && data.mode === "server") return;
+            }
+            await updateOrderStatusInFirestore(orderId, status);
+            if (existing && nextProducts !== state.products) {
+              for (const it of existing.items) {
+                const updatedProd = nextProducts.find(
+                  (p) => p.id === it.productId
+                );
+                if (updatedProd) {
+                  await updateProductInFirestore(updatedProd.id, {
+                    stock: updatedProd.stock,
+                    shoeSpecs: updatedProd.shoeSpecs,
+                  });
+                }
+              }
+            }
+          } catch {
+            showToast("تعذر تحديث حالة الأوردر سحابياً");
+          }
+        };
+        void syncStatus();
       }
       showToast(`تم تحديث حالة الأوردر ${orderId}`);
     },
-    [showToast]
+    [state.orders, state.products, showToast]
   );
 
   const deleteOrder = useCallback(
@@ -758,7 +1182,10 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
         }),
       }));
       if (isFirebaseConfigured) {
-        const updates = orderedIds.map((id, idx) => ({ id, shopOrder: idx + 1 }));
+        const updates = orderedIds.map((id, idx) => ({
+          id,
+          shopOrder: idx + 1,
+        }));
         void batchSaveProductOrder(updates).catch(() => {
           showToast("تعذر حفظ الترتيب سحابياً");
         });
@@ -772,6 +1199,111 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const saveCoupon = useCallback(
+    (coupon: Coupon) => {
+      const normalized: Coupon = {
+        ...coupon,
+        code: coupon.code.trim().toUpperCase(),
+      };
+      setState((prev) => {
+        const exists = prev.coupons.some((c) => c.code === normalized.code);
+        return {
+          ...prev,
+          coupons: exists
+            ? prev.coupons.map((c) =>
+                c.code === normalized.code ? normalized : c
+              )
+            : [normalized, ...prev.coupons],
+        };
+      });
+      if (isFirebaseConfigured) {
+        void saveCouponToFirestore(normalized).catch(() => {
+          showToast("تعذر حفظ الكوبون سحابياً");
+        });
+      }
+      showToast(`تم حفظ كود الخصم ${normalized.code}`);
+    },
+    [showToast]
+  );
+
+  const deleteCoupon = useCallback(
+    (code: string) => {
+      const clean = code.trim().toUpperCase();
+      setState((prev) => ({
+        ...prev,
+        coupons: prev.coupons.filter((c) => c.code !== clean),
+      }));
+      if (isFirebaseConfigured) {
+        void deleteCouponFromFirestore(clean).catch(() => {
+          showToast("تعذر حذف الكوبون سحابياً");
+        });
+      }
+      showToast(`تم حذف كود الخصم ${clean}`);
+    },
+    [showToast]
+  );
+
+  const saveReview = useCallback(
+    (review: CustomerReview) => {
+      setState((prev) => {
+        const exists = prev.reviews.some((r) => r.id === review.id);
+        return {
+          ...prev,
+          reviews: exists
+            ? prev.reviews.map((r) => (r.id === review.id ? review : r))
+            : [review, ...prev.reviews],
+        };
+      });
+      if (isFirebaseConfigured) {
+        void saveReviewToFirestore(review).catch(() => {
+          showToast("تعذر حفظ التقييم سحابياً");
+        });
+      }
+      showToast("تم حفظ رأي العميلة");
+    },
+    [showToast]
+  );
+
+  const deleteReview = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        reviews: prev.reviews.filter((r) => r.id !== id),
+      }));
+      if (isFirebaseConfigured) {
+        void deleteReviewFromFirestore(id).catch(() => {
+          showToast("تعذر حذف التقييم سحابياً");
+        });
+      }
+      showToast("تم حذف التقييم");
+    },
+    [showToast]
+  );
+
+  const markMessageRead = useCallback((id: string, read: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) => (m.id === id ? { ...m, read } : m)),
+    }));
+    if (isFirebaseConfigured) {
+      void markMessageReadInFirestore(id, read).catch(() => undefined);
+    }
+  }, []);
+
+  const deleteMessage = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.filter((m) => m.id !== id),
+      }));
+      if (isFirebaseConfigured) {
+        void deleteMessageFromFirestore(id).catch(() => undefined);
+      }
+      showToast("تم حذف الرسالة");
+    },
+    [showToast]
+  );
+
   const seedCloudDatabase = useCallback(async () => {
     await seedFirestoreWithDefaults({
       products: state.products,
@@ -780,6 +1312,12 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       settings: state.settings,
       merchandising: state.merchandising,
     });
+    for (const c of state.coupons) {
+      await saveCouponToFirestore(c);
+    }
+    for (const r of state.reviews) {
+      await saveReviewToFirestore(r);
+    }
     showToast("تمت مزامنة البيانات بنجاح مع قاعدة البيانات السحابية");
   }, [
     state.products,
@@ -787,6 +1325,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     state.shipping,
     state.settings,
     state.merchandising,
+    state.coupons,
+    state.reviews,
     showToast,
   ]);
 
@@ -805,10 +1345,15 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     cloudMode: isFirebaseConfigured ? "firebase" : "local",
     products: state.products,
     orders: state.orders,
+    ordersLimit,
+    loadMoreOrders,
     shipping: state.shipping,
     settings: state.settings,
     merchandising: state.merchandising,
     lookPairings: state.lookPairings,
+    coupons: state.coupons,
+    reviews: state.reviews,
+    messages: state.messages,
     cart: state.cart,
     wishlist: state.wishlist,
     customer: state.customer,
@@ -836,6 +1381,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     toggleWishlist,
     isWishlisted,
     placeOrder,
+    placeOrderAsync,
     findOrders,
     loginCustomer,
     logoutCustomer,
@@ -850,12 +1396,20 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     updateSiteSettings,
     updateMerchandising,
     updateDepartmentShopOrder,
+    saveCoupon,
+    deleteCoupon,
+    saveReview,
+    deleteReview,
+    markMessageRead,
+    deleteMessage,
     seedCloudDatabase,
     resetDemoData,
   };
 
   return (
-    <RivaStoreContext.Provider value={value}>{children}</RivaStoreContext.Provider>
+    <RivaStoreContext.Provider value={value}>
+      {children}
+    </RivaStoreContext.Provider>
   );
 }
 

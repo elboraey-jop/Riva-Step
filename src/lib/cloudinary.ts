@@ -13,6 +13,30 @@ const SUPPORTED_TYPES = new Set([
   "image/webp",
 ]);
 
+export function optimizeCloudinaryUrl(url: string, width = 800): string {
+  if (!url || !url.includes("res.cloudinary.com") || !url.includes("/image/upload/")) {
+    return url;
+  }
+  if (url.includes("/image/upload/f_auto")) return url;
+  return url.replace(
+    "/image/upload/",
+    `/image/upload/f_auto,q_auto,w_${width},c_limit/`
+  );
+}
+
+export function extractCloudinaryPublicId(url?: string): string | undefined {
+  if (!url || !url.includes("res.cloudinary.com") || !url.includes("/image/upload/")) {
+    return undefined;
+  }
+  const afterUpload = url.split("/image/upload/")[1];
+  if (!afterUpload) return undefined;
+  const cleaned = afterUpload
+    .replace(/^(?:[a-z]+_[^/]+,?)+\//i, "")
+    .replace(/^v\d+\//, "")
+    .replace(/\.[a-z0-9]+$/i, "");
+  return cleaned || undefined;
+}
+
 function compressImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -57,7 +81,7 @@ type SignatureResponse = {
 export async function uploadImageToCloudinary(
   file: File,
   folder: "riva-step/products" | "riva-step/cutouts" = "riva-step/products"
-): Promise<{ url: string; via: "cloudinary" | "local" }> {
+): Promise<{ url: string; publicId?: string; via: "cloudinary" | "local" }> {
   if (!SUPPORTED_TYPES.has(file.type)) {
     throw new Error("يُسمح فقط بصور JPG و PNG و WebP");
   }
@@ -111,14 +135,82 @@ export async function uploadImageToCloudinary(
       throw new Error(`فشل رفع الصورة على كلاوديناري (${res.status})`);
     }
 
-    const data = (await res.json()) as { secure_url?: string };
+    const data = (await res.json()) as {
+      secure_url?: string;
+      public_id?: string;
+    };
     if (!data.secure_url) {
       throw new Error("تعذر استلام رابط الصورة من كلاوديناري");
     }
 
-    return { url: data.secure_url, via: "cloudinary" };
+    return {
+      url: optimizeCloudinaryUrl(data.secure_url, 900),
+      publicId: data.public_id,
+      via: "cloudinary",
+    };
   }
 
   const dataUrl = await compressImageToDataUrl(file);
   return { url: dataUrl, via: "local" };
+}
+
+export async function uploadReceiptToCloudinary(file: File): Promise<string> {
+  if (!SUPPORTED_TYPES.has(file.type)) {
+    throw new Error("Only JPG, PNG, and WebP images are supported.");
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("Receipt image must be under 5 MB.");
+  }
+
+  if (isCloudinaryConfigured) {
+    const sigRes = await fetch("/api/cloudinary/receipt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    const sig = (await sigRes.json()) as SignatureResponse;
+    if (
+      sigRes.ok &&
+      sig.apiKey &&
+      sig.cloudName &&
+      sig.folder &&
+      sig.signature &&
+      sig.timestamp
+    ) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("api_key", sig.apiKey);
+      formData.append("folder", sig.folder);
+      formData.append("signature", sig.signature);
+      formData.append("timestamp", String(sig.timestamp));
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(sig.cloudName)}/image/upload`,
+        { method: "POST", body: formData }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { secure_url?: string };
+        if (data.secure_url) return data.secure_url;
+      }
+    }
+  }
+
+  return compressImageToDataUrl(file);
+}
+
+export async function deleteCloudinaryImage(publicId?: string): Promise<void> {
+  if (!publicId || !isCloudinaryConfigured) return;
+  try {
+    const idToken = await getFirebaseAuth()?.currentUser?.getIdToken();
+    if (!idToken) return;
+    await fetch("/api/cloudinary/delete", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ publicId }),
+    });
+  } catch {
+    // non-fatal cleanup
+  }
 }

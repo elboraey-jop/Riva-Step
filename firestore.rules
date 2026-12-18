@@ -8,21 +8,30 @@ service cloud.firestore {
     // ===============================================================
     //
     // Auth Model:
-    //   - Store admins are provisioned manually by the store owner in the
-    //     Firebase Authentication console (self-service signup disabled).
-    //   - Therefore, `request.auth != null` identifies an authorized admin.
+    //   - Admin authorization NEVER treats arbitrary `request.auth != null` as admin.
+    //   - An authenticated user is an admin only if:
+    //       1) They have the Firebase Auth custom claim `admin == true`, OR
+    //       2) Their UID matches the bootstrap owner UID, OR
+    //       3) A server/console-managed document exists at `admins/{uid}`.
+    //   - `admins/{uid}` is strictly write-denied from clients to prevent privilege escalation.
+    //
+    // Collection: admins/{uid}
+    //   - Managed exclusively via Firebase Console or Admin SDK.
+    //   - Users may only `get` their own admin marker document; `list` and `write` are denied.
     //
     // Collection: products/{productId}
     //   - id: string (required, immutable, == productId, 1..128 chars)
-    //   - slug: string (required, 1..150 chars)
-    //   - sku: string (required, 1..64 chars)
+    //   - slug: string (optional, 0..150 chars)
+    //   - sku: string (optional, 0..64 chars)
     //   - department: string (required, 'bags' | 'shoes')
     //   - nameAr, nameEn: string (required, 1..200 chars)
     //   - brand: string (required, 1..120 chars)
     //   - price: number (required, 0..1000000)
     //   - compareAtPrice: number (optional, 0..1000000)
     //   - images: list (required, 0..20 items)
+    //   - imagePublicId: string (optional, 0..300 chars) - Cloudinary cleanup ID
     //   - cutoutImage: string (optional, 0..300000 chars)
+    //   - cutoutPublicId: string (optional, 0..300 chars) - Cloudinary cleanup ID
     //   - hookAnchorX: number (optional, 0..100)
     //   - badge: string (optional, 'جديد' | 'الأكثر مبيعاً' | 'كمية محدودة' | 'خصم' | '')
     //   - descriptionAr: string (required, 0..5000 chars)
@@ -41,6 +50,8 @@ service cloud.firestore {
     //   - merchandising: HomeMerchandising
     //
     // Collection: orders/{orderId}
+    //   - Contains customer PII (phone, address, notes); reads are strictly admin-only.
+    //   - Customer order tracking uses server `POST /api/orders/track` (orderId + phone).
     //   - id: string (required, immutable, == orderId, 1..64 chars)
     //   - customerName: string (required, 2..120 chars)
     //   - customerPhone: string (required, 8..20 chars)
@@ -49,8 +60,43 @@ service cloud.firestore {
     //   - total: number (required, 0..10000000)
     //   - status: string (required, public create locked to 'new')
     //   - paymentMethod: string (required, 'cod' | 'instapay' | 'wallet')
-    //   - createdAt, updatedAt, source, altPhone, city, address, notes,
-    //     depositPaid, subtotal, discountAmount, shippingFee, promoCode (optional/validated)
+    //   - paymentReference: string (optional, 0..120 chars)
+    //   - paymentProofUrl: string (optional, 0..500 chars, '' or http(s) URL)
+    //   - stockRestored: bool (optional; public create cannot set true)
+    //   - createdAt (immutable once set), updatedAt, source, altPhone, city, address,
+    //     notes, depositPaid, subtotal, discountAmount, shippingFee, promoCode
+    //
+    // Collection: coupons/{code}
+    //   - Public `get` by exact coupon code; `list` and writes are admin-only.
+    //   - code: string (required, immutable, == code, 2..40 chars)
+    //   - type: string (required, 'percent' | 'fixed')
+    //   - value: number (required, >= 0; <= 100 if percent, <= 1000000 if fixed)
+    //   - minOrder: number (required, 0..10000000)
+    //   - maxUses: number (required, 0..1000000)
+    //   - usedCount: number (required, 0..1000000)
+    //   - active: bool (required)
+    //   - expiresAt: string | timestamp (optional, string 0..64 chars)
+    //   - createdAt, updatedAt: string | timestamp (optional)
+    //
+    // Collection: messages/{msgId}
+    //   - Public `create` for contact form with `read == false`; admin-only read/update/delete.
+    //   - id: string (optional, immutable, == msgId, 1..64 chars)
+    //   - name: string (required, 2..120 chars)
+    //   - phone: string (required, 8..20 chars)
+    //   - message: string (required, 3..2000 chars)
+    //   - createdAt: string | timestamp (required, immutable)
+    //   - read: bool (required, must be false on create)
+    //
+    // Collection: reviews/{reviewId}
+    //   - Public `read`; admin-only create/update/delete.
+    //   - id: string (required, immutable, == reviewId, 1..64 chars)
+    //   - name: string (required, 2..80 chars)
+    //   - city: string (required, 2..80 chars)
+    //   - piece: string (required, 1..120 chars)
+    //   - rating: number (required, 1..5)
+    //   - quote: string (required, 5..600 chars)
+    //   - active: bool (required)
+    //   - createdAt, updatedAt: string | timestamp (optional; createdAt immutable once set)
     //
     // ===============================================================
 
@@ -58,12 +104,16 @@ service cloud.firestore {
     // Helper Functions
     // ===============================================================
 
-    function isAuthenticated() {
-      return request.auth != null;
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
     }
 
     function isAdmin() {
-      return isAuthenticated();
+      return request.auth != null && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        request.auth.uid == 'ZikKUcbtARhhd43lB6VxLC3uw273' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     function areImmutableFieldsUnchanged(fields) {
@@ -71,16 +121,17 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Domain Validators (flattened to stay well under Firestore's ~20
-    // function-call evaluation budget per request)
+    // Domain Validators (flattened to stay strictly <= 5 function calls
+    // per evaluation)
     // ===============================================================
 
     function isValidProduct(data, productId) {
       return data.keys().hasOnly([
                'id', 'slug', 'sku', 'department', 'nameAr', 'nameEn', 'brand',
-               'price', 'compareAtPrice', 'images', 'cutoutImage', 'hookAnchorX',
-               'badge', 'descriptionAr', 'highlightsAr', 'active', 'stock',
-               'shopOrder', 'createdAt', 'updatedAt', 'bagSpecs', 'shoeSpecs'
+               'price', 'compareAtPrice', 'images', 'imagePublicId',
+               'cutoutImage', 'cutoutPublicId', 'hookAnchorX', 'badge',
+               'descriptionAr', 'highlightsAr', 'active', 'stock', 'shopOrder',
+               'createdAt', 'updatedAt', 'bagSpecs', 'shoeSpecs'
              ]) &&
              data.keys().hasAll([
                'id', 'department', 'nameAr', 'nameEn', 'brand', 'price',
@@ -99,8 +150,12 @@ service cloud.firestore {
              (!('compareAtPrice' in data) || data.compareAtPrice == null ||
               (data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 1000000)) &&
              data.images is list && data.images.size() <= 20 &&
+             (!('imagePublicId' in data) || data.imagePublicId == null ||
+              (data.imagePublicId is string && data.imagePublicId.size() <= 300)) &&
              (!('cutoutImage' in data) || data.cutoutImage == null ||
               (data.cutoutImage is string && data.cutoutImage.size() <= 300000)) &&
+             (!('cutoutPublicId' in data) || data.cutoutPublicId == null ||
+              (data.cutoutPublicId is string && data.cutoutPublicId.size() <= 300)) &&
              (!('hookAnchorX' in data) || data.hookAnchorX == null ||
               (data.hookAnchorX is number && data.hookAnchorX >= 0 && data.hookAnchorX <= 100)) &&
              (!('badge' in data) || data.badge == null ||
@@ -117,12 +172,18 @@ service cloud.firestore {
               data.updatedAt is timestamp) &&
              (!('bagSpecs' in data) || data.bagSpecs == null ||
               (data.bagSpecs is map &&
-               data.bagSpecs.keys().hasOnly(['dimensions', 'strapType', 'material', 'capacityNote']))) &&
+               data.bagSpecs.keys().hasOnly(['dimensions', 'strapType', 'material', 'capacityNote']) &&
+               (!('dimensions' in data.bagSpecs) || (data.bagSpecs.dimensions is string && data.bagSpecs.dimensions.size() <= 200)) &&
+               (!('strapType' in data.bagSpecs) || (data.bagSpecs.strapType is string && data.bagSpecs.strapType.size() <= 200)) &&
+               (!('material' in data.bagSpecs) || (data.bagSpecs.material is string && data.bagSpecs.material.size() <= 200)) &&
+               (!('capacityNote' in data.bagSpecs) || (data.bagSpecs.capacityNote is string && data.bagSpecs.capacityNote.size() <= 300)))) &&
              (!('shoeSpecs' in data) || data.shoeSpecs == null ||
               (data.shoeSpecs is map &&
                data.shoeSpecs.keys().hasOnly(['sizes', 'soleType', 'material']) &&
                (!('sizes' in data.shoeSpecs) ||
-                (data.shoeSpecs.sizes is list && data.shoeSpecs.sizes.size() <= 30))));
+                (data.shoeSpecs.sizes is list && data.shoeSpecs.sizes.size() <= 30)) &&
+               (!('soleType' in data.shoeSpecs) || (data.shoeSpecs.soleType is string && data.shoeSpecs.soleType.size() <= 200)) &&
+               (!('material' in data.shoeSpecs) || (data.shoeSpecs.material is string && data.shoeSpecs.material.size() <= 200))));
     }
 
     function isValidShippingConfig(data) {
@@ -215,6 +276,12 @@ service cloud.firestore {
                'productId', 'department', 'nameAr', 'nameEn',
                'image', 'variantLabel', 'qty', 'price'
              ]) &&
+             (!('productId' in item) || (item.productId is string && item.productId.size() <= 128)) &&
+             (!('department' in item) || (item.department is string && item.department in ['bags', 'shoes'])) &&
+             (!('nameAr' in item) || (item.nameAr is string && item.nameAr.size() <= 200)) &&
+             (!('nameEn' in item) || (item.nameEn is string && item.nameEn.size() <= 200)) &&
+             (!('image' in item) || (item.image is string && item.image.size() <= 300000)) &&
+             (!('variantLabel' in item) || (item.variantLabel is string && item.variantLabel.size() <= 100)) &&
              (!('qty' in item) || (item.qty is number && item.qty > 0 && item.qty <= 100)) &&
              (!('price' in item) || (item.price is number && item.price >= 0 && item.price <= 1000000));
     }
@@ -223,9 +290,10 @@ service cloud.firestore {
       return data.keys().hasOnly([
                'id', 'createdAt', 'updatedAt', 'status', 'source',
                'customerName', 'customerPhone', 'altPhone', 'governorate',
-               'city', 'address', 'notes', 'paymentMethod', 'depositPaid',
-               'items', 'subtotal', 'discountAmount', 'shippingFee',
-               'total', 'promoCode'
+               'city', 'address', 'notes', 'paymentMethod', 'paymentReference',
+               'paymentProofUrl', 'depositPaid', 'items', 'subtotal',
+               'discountAmount', 'shippingFee', 'total', 'promoCode',
+               'stockRestored'
              ]) &&
              data.keys().hasAll([
                'id', 'customerName', 'customerPhone', 'governorate',
@@ -240,6 +308,12 @@ service cloud.firestore {
              isValidOrderItem(data.items[0]) &&
              data.total is number && data.total >= 0 && data.total <= 10000000 &&
              data.paymentMethod in ['cod', 'instapay', 'wallet'] &&
+             (!('paymentReference' in data) || data.paymentReference == null ||
+              (data.paymentReference is string && data.paymentReference.size() <= 120)) &&
+             (!('paymentProofUrl' in data) || data.paymentProofUrl == null ||
+              (data.paymentProofUrl is string && data.paymentProofUrl.size() <= 500 &&
+               (data.paymentProofUrl == '' || data.paymentProofUrl.matches('^https?://.*')))) &&
+             (!('stockRestored' in data) || data.stockRestored == null || data.stockRestored is bool) &&
              (!('createdAt' in data) || data.createdAt == null ||
               (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
               data.createdAt is timestamp) &&
@@ -263,16 +337,86 @@ service cloud.firestore {
               (data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 100000));
     }
 
-    function isValidAdminOrder(data, orderId) {
-      return isValidOrderBase(data, orderId) &&
-             data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'];
+    function isValidCoupon(data, code) {
+      return data.keys().hasOnly([
+               'code', 'type', 'value', 'minOrder', 'maxUses',
+               'usedCount', 'active', 'expiresAt', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'code', 'type', 'value', 'minOrder', 'maxUses',
+               'usedCount', 'active'
+             ]) &&
+             data.code is string && data.code.size() >= 2 && data.code.size() <= 40 &&
+             data.code == code &&
+             data.type in ['percent', 'fixed'] &&
+             data.value is number && data.value >= 0 && data.value <= 1000000 &&
+             (data.type != 'percent' || data.value <= 100) &&
+             data.minOrder is number && data.minOrder >= 0 && data.minOrder <= 10000000 &&
+             data.maxUses is number && data.maxUses >= 0 && data.maxUses <= 1000000 &&
+             data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 1000000 &&
+             data.active is bool &&
+             (!('expiresAt' in data) || data.expiresAt == null ||
+              (data.expiresAt is string && data.expiresAt.size() <= 64) ||
+              data.expiresAt is timestamp) &&
+             (!('createdAt' in data) || data.createdAt == null ||
+              (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
+              data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp);
+    }
+
+    function isValidMessage(data, msgId) {
+      return data.keys().hasOnly([
+               'id', 'name', 'phone', 'message', 'createdAt', 'read'
+             ]) &&
+             data.keys().hasAll([
+               'name', 'phone', 'message', 'createdAt', 'read'
+             ]) &&
+             (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id == msgId)) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+             data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20 &&
+             data.message is string && data.message.size() >= 3 && data.message.size() <= 2000 &&
+             ((data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
+              data.createdAt is timestamp) &&
+             data.read is bool;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasOnly([
+               'id', 'name', 'city', 'piece', 'rating', 'quote',
+               'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'name', 'city', 'piece', 'rating', 'quote', 'active'
+             ]) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+             data.id == reviewId &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+             data.piece is string && data.piece.size() >= 1 && data.piece.size() <= 120 &&
+             data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+             data.quote is string && data.quote.size() >= 5 && data.quote.size() <= 600 &&
+             data.active is bool &&
+             (!('createdAt' in data) || data.createdAt == null ||
+              (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
+              data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp);
     }
 
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
-    // Public storefront catalog; only authenticated admins may create, update, or delete
+    // Admin registry: users may check their own marker doc; all list/write denied from clients
+    match /admins/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    // Public storefront catalog; only verified admins may create, update, or delete
     match /products/{productId} {
       allow read: if true;
       allow create: if isAdmin() && isValidProduct(request.resource.data, productId);
@@ -290,21 +434,67 @@ service cloud.firestore {
       allow delete: if isAdmin() && docId in ['shipping', 'settings', 'merchandising'];
     }
 
-    // Orders:
-    // - Public single-document get by exact order code (e.g. RV-1001) for /track
-    // - Public list is denied to prevent exposing other customers' orders/PII
-    // - Public create allowed only with status == 'new' and valid schema
-    // - Authenticated admins have full read (get + list), create, update, and delete
+    // Orders (contains PII):
+    // - Both `get` and `list` are strictly admin-only (tracking uses POST /api/orders/track)
+    // - Public create allowed only with status == 'new', stockRestored != true, and valid schema
+    // - Verified admins may create with any valid status, update (preserving id/createdAt), and delete
     match /orders/{orderId} {
-      allow get: if true;
-      allow list: if isAdmin();
+      allow read: if isAdmin();
       allow create: if isValidOrderBase(request.resource.data, orderId) &&
                        (
-                         request.resource.data.status == 'new' ||
-                         (isAdmin() && request.resource.data.status in ['confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'])
+                         (
+                           request.resource.data.status == 'new' &&
+                           (!('stockRestored' in request.resource.data) ||
+                            request.resource.data.stockRestored == null ||
+                            request.resource.data.stockRestored == false)
+                         ) ||
+                         (
+                           isAdmin() &&
+                           request.resource.data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled']
+                         )
                        );
       allow update: if isAdmin() &&
-                       isValidAdminOrder(request.resource.data, orderId) &&
+                       isValidOrderBase(request.resource.data, orderId) &&
+                       request.resource.data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'] &&
+                       areImmutableFieldsUnchanged(['id']) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Coupons:
+    // - Public exact-code `get` so customers can validate a known coupon without enumerating codes
+    // - `list`, `create`, `update`, and `delete` are strictly admin-only
+    match /coupons/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidCoupon(request.resource.data, code);
+      allow update: if isAdmin() &&
+                       isValidCoupon(request.resource.data, code) &&
+                       areImmutableFieldsUnchanged(['code']) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Contact form messages (contains sender phone/PII):
+    // - Public `create` with `read == false` and strict schema
+    // - Admin-only `read`, `update`, and `delete`
+    match /messages/{msgId} {
+      allow read: if isAdmin();
+      allow create: if isValidMessage(request.resource.data, msgId) &&
+                       request.resource.data.read == false;
+      allow update: if isAdmin() &&
+                       isValidMessage(request.resource.data, msgId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Client reviews:
+    // - Public `read`; admin-only `create`, `update`, and `delete`
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidReview(request.resource.data, reviewId);
+      allow update: if isAdmin() &&
+                       isValidReview(request.resource.data, reviewId) &&
                        areImmutableFieldsUnchanged(['id']) &&
                        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
       allow delete: if isAdmin();

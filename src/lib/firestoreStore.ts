@@ -5,7 +5,10 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   setDoc,
   updateDoc,
   writeBatch,
@@ -13,6 +16,9 @@ import {
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
 import type {
+  ContactMessage,
+  Coupon,
+  CustomerReview,
   HomeMerchandising,
   Order,
   OrderItem,
@@ -60,6 +66,8 @@ const ALLOWED_PRODUCT_PATCH_KEYS = new Set([
   "compareAtPrice",
   "images",
   "cutoutImage",
+  "imagePublicId",
+  "cutoutPublicId",
   "hookAnchorX",
   "badge",
   "descriptionAr",
@@ -89,8 +97,7 @@ export function stripUndefined<T>(value: T): T {
 }
 
 function sanitizeProductForFirestore(p: Product): Product {
-  const safeBadge =
-    p.badge && VALID_BADGES.has(p.badge) ? p.badge : "";
+  const safeBadge = p.badge && VALID_BADGES.has(p.badge) ? p.badge : "";
 
   const sanitized: Product = {
     id: String(p.id),
@@ -109,6 +116,14 @@ function sanitizeProductForFirestore(p: Product): Product {
     cutoutImage:
       typeof p.cutoutImage === "string" && p.cutoutImage.length <= 300000
         ? p.cutoutImage
+        : undefined,
+    imagePublicId:
+      typeof p.imagePublicId === "string" && p.imagePublicId.length <= 300
+        ? p.imagePublicId
+        : undefined,
+    cutoutPublicId:
+      typeof p.cutoutPublicId === "string" && p.cutoutPublicId.length <= 300
+        ? p.cutoutPublicId
         : undefined,
     hookAnchorX:
       typeof p.hookAnchorX === "number"
@@ -183,8 +198,18 @@ function sanitizeOrderForFirestore(o: Order): Order {
     address: String(o.address || "").slice(0, 500),
     notes: o.notes ? String(o.notes).slice(0, 1000) : undefined,
     paymentMethod: safePayment,
+    paymentReference: o.paymentReference
+      ? String(o.paymentReference).slice(0, 120)
+      : undefined,
+    paymentProofUrl: o.paymentProofUrl
+      ? String(o.paymentProofUrl).slice(0, 500)
+      : undefined,
+    stockRestored:
+      typeof o.stockRestored === "boolean" ? o.stockRestored : undefined,
     depositPaid: Math.max(0, Number(o.depositPaid) || 0),
-    items: (Array.isArray(o.items) ? o.items : []).slice(0, 50).map(sanitizeOrderItem),
+    items: (Array.isArray(o.items) ? o.items : [])
+      .slice(0, 50)
+      .map(sanitizeOrderItem),
     subtotal: Math.max(0, Number(o.subtotal) || 0),
     discountAmount: Math.max(0, Number(o.discountAmount) || 0),
     shippingFee: Math.max(0, Number(o.shippingFee) || 0),
@@ -201,7 +226,9 @@ function sanitizeShippingForFirestore(s: ShippingConfig): ShippingConfig {
     freeShippingThreshold: Math.max(0, Number(s.freeShippingThreshold) || 0),
     defaultFee: Math.max(0, Number(s.defaultFee) || 0),
     estimatedDaysText: String(s.estimatedDaysText || "").slice(0, 500),
-    governorates: Array.isArray(s.governorates) ? s.governorates.slice(0, 50) : [],
+    governorates: Array.isArray(s.governorates)
+      ? s.governorates.slice(0, 50)
+      : [],
   });
 }
 
@@ -211,7 +238,10 @@ function sanitizeSettingsForFirestore(s: SiteSettings): SiteSettings {
     taglineEn: String(s.taglineEn || "").slice(0, 200),
     announcementText: String(s.announcementText || "").slice(0, 500),
     promoCode: String(s.promoCode || "").slice(0, 40),
-    promoDiscountPercent: Math.min(100, Math.max(0, Number(s.promoDiscountPercent) || 0)),
+    promoDiscountPercent: Math.min(
+      100,
+      Math.max(0, Number(s.promoDiscountPercent) || 0)
+    ),
     promoActive: Boolean(s.promoActive),
     codEnabled: Boolean(s.codEnabled),
     instapayEnabled: Boolean(s.instapayEnabled),
@@ -235,11 +265,27 @@ function sanitizeMerchandisingForFirestore(
   m: HomeMerchandising
 ): HomeMerchandising {
   return {
-    heroRailProductIds: (Array.isArray(m.heroRailProductIds) ? m.heroRailProductIds : []).slice(0, 50).map(String),
-    shoesStageProductIds: (Array.isArray(m.shoesStageProductIds) ? m.shoesStageProductIds : []).slice(0, 50).map(String),
-    bestSellerIds: (Array.isArray(m.bestSellerIds) ? m.bestSellerIds : []).slice(0, 50).map(String),
-    newArrivalIds: (Array.isArray(m.newArrivalIds) ? m.newArrivalIds : []).slice(0, 50).map(String),
-    editorsPickIds: (Array.isArray(m.editorsPickIds) ? m.editorsPickIds : []).slice(0, 50).map(String),
+    heroRailProductIds: (Array.isArray(m.heroRailProductIds)
+      ? m.heroRailProductIds
+      : []
+    )
+      .slice(0, 50)
+      .map(String),
+    shoesStageProductIds: (Array.isArray(m.shoesStageProductIds)
+      ? m.shoesStageProductIds
+      : []
+    )
+      .slice(0, 50)
+      .map(String),
+    bestSellerIds: (Array.isArray(m.bestSellerIds) ? m.bestSellerIds : [])
+      .slice(0, 50)
+      .map(String),
+    newArrivalIds: (Array.isArray(m.newArrivalIds) ? m.newArrivalIds : [])
+      .slice(0, 50)
+      .map(String),
+    editorsPickIds: (Array.isArray(m.editorsPickIds) ? m.editorsPickIds : [])
+      .slice(0, 50)
+      .map(String),
   };
 }
 
@@ -264,20 +310,20 @@ export function subscribeProducts(
 
 export function subscribeOrders(
   onData: (orders: Order[]) => void,
-  onError?: (err: Error) => void
+  onError?: (err: Error) => void,
+  maxCount = 50
 ): Unsubscribe {
   const db = getFirebaseDb();
   if (!db) return () => {};
-  return onSnapshot(
+  const q = query(
     collection(db, "orders"),
+    orderBy("createdAt", "desc"),
+    limit(maxCount)
+  );
+  return onSnapshot(
+    q,
     (snap) => {
-      if (snap.empty) return;
-      const items = snap.docs
-        .map((d) => d.data() as Order)
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
+      const items = snap.docs.map((d) => d.data() as Order);
       onData(items);
     },
     (err) => onError?.(err)
@@ -302,15 +348,132 @@ export function subscribeConfigDoc<T>(
   );
 }
 
-export async function fetchOrderByIdFromFirestore(
-  orderId: string
-): Promise<Order | null> {
+export function subscribeCoupons(
+  onData: (coupons: Coupon[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = getFirebaseDb();
+  if (!db) return () => {};
+  return onSnapshot(
+    collection(db, "coupons"),
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as Coupon));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function fetchCouponByCodeFromFirestore(
+  code: string
+): Promise<Coupon | null> {
   const db = getFirebaseDb();
   if (!db) return null;
-  const cleanId = orderId.trim().toUpperCase();
-  if (!cleanId) return null;
-  const snap = await getDoc(doc(db, "orders", cleanId));
-  return snap.exists() ? (snap.data() as Order) : null;
+  const clean = code.trim().toUpperCase();
+  if (!clean) return null;
+  const snap = await getDoc(doc(db, "coupons", clean));
+  return snap.exists() ? (snap.data() as Coupon) : null;
+}
+
+export async function saveCouponToFirestore(coupon: Coupon): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  const cleanCode = coupon.code.trim().toUpperCase();
+  await setDoc(
+    doc(db, "coupons", cleanCode),
+    stripUndefined({
+      code: cleanCode,
+      type: coupon.type === "fixed" ? "fixed" : "percent",
+      value: Math.max(0, Number(coupon.value) || 0),
+      minOrder: Math.max(0, Number(coupon.minOrder) || 0),
+      maxUses: Math.max(0, Number(coupon.maxUses) || 0),
+      usedCount: Math.max(0, Number(coupon.usedCount) || 0),
+      expiresAt: coupon.expiresAt || undefined,
+      active: Boolean(coupon.active),
+    })
+  );
+}
+
+export async function deleteCouponFromFirestore(code: string): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  await deleteDoc(doc(db, "coupons", code.trim().toUpperCase()));
+}
+
+export function subscribeReviews(
+  onData: (reviews: CustomerReview[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = getFirebaseDb();
+  if (!db) return () => {};
+  return onSnapshot(
+    collection(db, "reviews"),
+    (snap) => {
+      if (snap.empty) return;
+      onData(snap.docs.map((d) => d.data() as CustomerReview));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function saveReviewToFirestore(
+  review: CustomerReview
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  await setDoc(
+    doc(db, "reviews", review.id),
+    stripUndefined({
+      id: review.id,
+      name: review.name.slice(0, 80),
+      city: review.city.slice(0, 80),
+      piece: review.piece.slice(0, 120),
+      rating: Math.min(5, Math.max(1, Number(review.rating) || 5)),
+      quote: review.quote.slice(0, 600),
+      active: Boolean(review.active),
+      createdAt: review.createdAt || new Date().toISOString(),
+    })
+  );
+}
+
+export async function deleteReviewFromFirestore(id: string): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  await deleteDoc(doc(db, "reviews", id));
+}
+
+export function subscribeMessages(
+  onData: (messages: ContactMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = getFirebaseDb();
+  if (!db) return () => {};
+  const q = query(
+    collection(db, "messages"),
+    orderBy("createdAt", "desc"),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => d.data() as ContactMessage));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function markMessageReadInFirestore(
+  id: string,
+  read: boolean
+): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  await updateDoc(doc(db, "messages", id), { read });
+}
+
+export async function deleteMessageFromFirestore(id: string): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
+  await deleteDoc(doc(db, "messages", id));
 }
 
 export async function saveProductToFirestore(product: Product): Promise<void> {
