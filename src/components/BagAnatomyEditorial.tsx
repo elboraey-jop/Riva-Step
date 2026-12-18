@@ -23,8 +23,9 @@ export function BagAnatomyEditorial() {
 
         {/* Layer 1 (z-10): Full Bag Cutout (Left Strap Arm sits BEHIND headline) */}
         <img
-          src="/images/bags/cutouts/bag-noir-moon.png"
+          src="/images/bags/cutouts/bag-noir-moon.webp"
           alt="Noir Half-Moon Bag"
+          decoding="async"
           className="absolute z-10 left-1/2 -translate-x-1/2 top-[46px] sm:top-[56px] md:top-[62px] h-[245px] sm:h-[305px] md:h-[355px] w-auto object-contain drop-shadow-[0_22px_26px_rgba(74,8,23,0.24)] select-none pointer-events-none"
         />
 
@@ -37,9 +38,10 @@ export function BagAnatomyEditorial() {
 
         {/* Layer 3 (z-30): Right Strap Arm Overlay (sits IN FRONT OF headline) */}
         <img
-          src="/images/bags/cutouts/bag-noir-moon.png"
+          src="/images/bags/cutouts/bag-noir-moon.webp"
           alt=""
           aria-hidden="true"
+          decoding="async"
           style={{ clipPath: "inset(0 0 46% 50%)" }}
           className="absolute z-30 left-1/2 -translate-x-1/2 top-[46px] sm:top-[56px] md:top-[62px] h-[245px] sm:h-[305px] md:h-[355px] w-auto object-contain drop-shadow-[0_4px_8px_rgba(34,17,21,0.35)] select-none pointer-events-none"
         />

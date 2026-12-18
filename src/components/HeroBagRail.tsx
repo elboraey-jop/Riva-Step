@@ -1,11 +1,18 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+
+const SNAPPY_SPRING = {
+  type: "spring" as const,
+  stiffness: 460,
+  damping: 33,
+  mass: 0.55,
+};
 
 export function HeroBagRail() {
   const { products, merchandising, setQuickInspectId } = useRivaStore();
@@ -20,18 +27,18 @@ export function HeroBagRail() {
   }, [products, merchandising.heroRailProductIds]);
 
   const [activeIndex, setActiveIndex] = useState(0);
+  const didDragRef = useRef(false);
 
   if (railBags.length === 0) return null;
 
-  const safeIndex = Math.min(activeIndex, railBags.length - 1);
+  const total = railBags.length;
+  const safeIndex = Math.min(activeIndex, total - 1);
   const activeBag = railBags[safeIndex];
-  const prevIdx = (safeIndex - 1 + railBags.length) % railBags.length;
-  const nextIdx = (safeIndex + 1) % railBags.length;
+  const prevIdx = (safeIndex - 1 + total) % total;
+  const nextIdx = (safeIndex + 1) % total;
 
-  const stepPrev = () =>
-    setActiveIndex((i) => (i - 1 + railBags.length) % railBags.length);
-  const stepNext = () =>
-    setActiveIndex((i) => (i + 1) % railBags.length);
+  const stepPrev = () => setActiveIndex((i) => (i - 1 + total) % total);
+  const stepNext = () => setActiveIndex((i) => (i + 1) % total);
 
   return (
     <section className="relative overflow-x-clip bg-cream border-b border-border/80">
@@ -71,9 +78,11 @@ export function HeroBagRail() {
                   }}
                   transition={{
                     type: "spring",
-                    stiffness: 220,
-                    damping: 26,
+                    stiffness: 420,
+                    damping: 32,
+                    mass: 0.6,
                   }}
+                  style={{ willChange: "flex-grow" }}
                   className="relative basis-0 min-w-[78px] flex flex-col items-center focus:outline-none cursor-pointer group"
                 >
                   {/* Brass Ring & Hook aligned to bag's exact handle apex */}
@@ -96,29 +105,34 @@ export function HeroBagRail() {
                     </div>
                   </div>
 
-                  {/* Pure Transparent Bag Cutout with 3D Turn + Subtle Sway */}
+                  {/* Pure Transparent Bag Cutout with Snappy 3D Turn */}
                   <motion.div
                     animate={{
                       rotateY: turnAngle,
                       scale: isActive ? 1.05 : 0.84,
-                      opacity: isActive ? 1 : 0.84,
+                      opacity: isActive ? 1 : 0.86,
                       y: isActive ? 4 : 0,
-                      rotateZ: isActive ? [0, -1.2, 0.5, 0] : 0,
+                      rotateZ: isActive ? [0, -1, 0.4, 0] : 0,
                     }}
                     transition={{
-                      type: "spring",
-                      stiffness: 210,
-                      damping: 22,
-                      rotateZ: { duration: 0.7, ease: "easeOut" },
+                      ...SNAPPY_SPRING,
+                      rotateZ: { duration: 0.28, ease: "easeOut" },
                     }}
-                    style={{ transformOrigin: "top center", transformStyle: "preserve-3d" }}
+                    style={{
+                      transformOrigin: "top center",
+                      transformStyle: "preserve-3d",
+                      willChange: "transform, opacity",
+                    }}
                     className="w-full h-[290px] flex items-start justify-center -mt-1"
                   >
                     <img
                       src={bag.cutoutImage || bag.images[0]}
                       alt={bag.nameEn}
+                      loading="eager"
+                      decoding="sync"
+                      fetchPriority="high"
                       draggable={false}
-                      className={`max-h-[278px] w-auto object-contain select-none transition-[filter] duration-300 ${
+                      className={`max-h-[278px] w-auto object-contain select-none transition-[filter] duration-200 ${
                         isActive
                           ? "drop-shadow-[0_22px_22px_rgba(74,8,23,0.16)]"
                           : "drop-shadow-[0_10px_12px_rgba(34,17,21,0.08)]"
@@ -131,7 +145,7 @@ export function HeroBagRail() {
           </div>
         </div>
 
-        {/* ===================== MOBILE TOUCH-SWIPE HANGING STAGE (< lg) ===================== */}
+        {/* ===================== MOBILE PRE-MOUNTED STAGE (< lg) ===================== */}
         <div className="lg:hidden relative">
           {/* Slim Full-Width Brass Rail */}
           <div className="relative flex items-center px-2">
@@ -140,93 +154,142 @@ export function HeroBagRail() {
             <div className="w-2 h-2 rounded-full bg-gold shrink-0" />
           </div>
 
-          {/* Focused 3-Silhouette Perspective Stage */}
+          {/* Pre-mounted GPU 3-Silhouette Perspective Stage */}
           <div className="perspective-rail relative h-[270px] sm:h-[310px] flex items-start justify-center overflow-hidden -mt-[2px]">
-            {/* Left Peeking Bag (Previous) */}
-            <button
-              type="button"
-              onClick={stepPrev}
-              aria-label="Previous bag"
-              className="absolute left-0 sm:left-4 top-2 w-[30%] flex flex-col items-center opacity-35 hover:opacity-60 transition focus:outline-none"
-            >
-              <div className="w-1.5 h-1.5 rounded-full bg-gold" />
-              <div className="w-[1.5px] h-3 bg-gold" />
-              <img
-                src={railBags[prevIdx].cutoutImage || railBags[prevIdx].images[0]}
-                alt={railBags[prevIdx].nameEn}
-                className="max-h-[165px] w-auto object-contain -mt-1 scale-90"
-                style={{ transform: "rotateY(36deg)" }}
-              />
-            </button>
+            {railBags.map((bag, idx) => {
+              const isActive = idx === safeIndex;
+              const isPrev = total > 1 && idx === prevIdx;
+              const isNext = total > 2 ? idx === nextIdx : total === 2 && idx === nextIdx && !isPrev;
 
-            {/* Center Active Bag (Swipeable + Tap to Inspect) */}
-            <motion.div
-              key={activeBag.id}
-              drag="x"
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={0.18}
-              onDragEnd={(_, info) => {
-                if (info.offset.x > 40) stepPrev();
-                else if (info.offset.x < -40) stepNext();
-              }}
-              initial={{ opacity: 0.4, scale: 0.9, rotateY: 20 }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                rotateY: 0,
-                rotateZ: [0, -1.6, 0.7, 0],
-              }}
-              transition={{
-                type: "spring",
-                stiffness: 240,
-                damping: 22,
-                rotateZ: { duration: 0.65 },
-              }}
-              onClick={() => setQuickInspectId(activeBag.id)}
-              style={{ transformOrigin: "top center" }}
-              className="relative z-10 w-[56%] flex flex-col items-center cursor-grab active:cursor-grabbing"
-            >
-              <div className="relative w-full h-4 flex justify-center pointer-events-none">
-                <div
-                  className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
-                  style={{ left: `${activeBag.hookAnchorX ?? 50}%` }}
+              const role = isActive
+                ? "active"
+                : isPrev
+                  ? "prev"
+                  : isNext
+                    ? "next"
+                    : "hidden";
+
+              const animateState =
+                role === "active"
+                  ? {
+                      x: "0%",
+                      y: 0,
+                      scale: 1,
+                      opacity: 1,
+                      rotateY: 0,
+                    }
+                  : role === "prev"
+                    ? {
+                        x: "-72%",
+                        y: 6,
+                        scale: 0.62,
+                        opacity: 0.36,
+                        rotateY: 34,
+                      }
+                    : role === "next"
+                      ? {
+                          x: "72%",
+                          y: 6,
+                          scale: 0.62,
+                          opacity: 0.36,
+                          rotateY: -34,
+                        }
+                      : {
+                          x: "0%",
+                          y: 12,
+                          scale: 0.45,
+                          opacity: 0,
+                          rotateY: 0,
+                        };
+
+              return (
+                <motion.div
+                  key={bag.id}
+                  initial={false}
+                  animate={animateState}
+                  transition={SNAPPY_SPRING}
+                  drag={isActive ? "x" : false}
+                  dragConstraints={{ left: 0, right: 0 }}
+                  dragElastic={0.16}
+                  onDragStart={() => {
+                    didDragRef.current = true;
+                  }}
+                  onDragEnd={(_, info) => {
+                    if (info.offset.x > 32 || info.velocity.x > 300) {
+                      stepPrev();
+                    } else if (info.offset.x < -32 || info.velocity.x < -300) {
+                      stepNext();
+                    }
+                    setTimeout(() => {
+                      didDragRef.current = false;
+                    }, 0);
+                  }}
+                  onClick={() => {
+                    if (isActive) {
+                      if (!didDragRef.current) setQuickInspectId(bag.id);
+                    } else if (isPrev) {
+                      stepPrev();
+                    } else if (isNext) {
+                      stepNext();
+                    }
+                  }}
+                  style={{
+                    transformOrigin: "top center",
+                    willChange: "transform, opacity",
+                    zIndex: isActive ? 20 : isPrev || isNext ? 10 : 0,
+                    pointerEvents: role === "hidden" ? "none" : "auto",
+                  }}
+                  className={`absolute top-0 w-[56%] max-w-[235px] flex flex-col items-center select-none ${
+                    isActive
+                      ? "cursor-grab active:cursor-grabbing"
+                      : "cursor-pointer"
+                  }`}
                 >
-                  <div className="w-2.5 h-2.5 rounded-full bg-burgundy border border-gold" />
-                  <div className="w-[2px] h-3.5 bg-gold" />
-                </div>
-              </div>
+                  <div className="relative w-full h-4 flex justify-center pointer-events-none">
+                    <div
+                      className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
+                      style={{ left: `${bag.hookAnchorX ?? 50}%` }}
+                    >
+                      <div
+                        className={`rounded-full border ${
+                          isActive
+                            ? "w-2.5 h-2.5 bg-burgundy border-gold"
+                            : "w-1.5 h-1.5 bg-gold border-gold"
+                        }`}
+                      />
+                      <div
+                        className={
+                          isActive
+                            ? "w-[2px] h-3.5 bg-gold"
+                            : "w-[1.5px] h-3 bg-gold"
+                        }
+                      />
+                    </div>
+                  </div>
 
-              <img
-                src={activeBag.cutoutImage || activeBag.images[0]}
-                alt={activeBag.nameEn}
-                draggable={false}
-                className="max-h-[235px] sm:max-h-[270px] w-auto object-contain -mt-1 drop-shadow-[0_20px_22px_rgba(74,8,23,0.16)]"
-              />
-            </motion.div>
-
-            {/* Right Peeking Bag (Next) */}
-            <button
-              type="button"
-              onClick={stepNext}
-              aria-label="Next bag"
-              className="absolute right-0 sm:right-4 top-2 w-[30%] flex flex-col items-center opacity-35 hover:opacity-60 transition focus:outline-none"
-            >
-              <div className="w-1.5 h-1.5 rounded-full bg-gold" />
-              <div className="w-[1.5px] h-3 bg-gold" />
-              <img
-                src={railBags[nextIdx].cutoutImage || railBags[nextIdx].images[0]}
-                alt={railBags[nextIdx].nameEn}
-                className="max-h-[165px] w-auto object-contain -mt-1 scale-90"
-                style={{ transform: "rotateY(-36deg)" }}
-              />
-            </button>
+                  <img
+                    src={bag.cutoutImage || bag.images[0]}
+                    alt={bag.nameEn}
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
+                    draggable={false}
+                    className={`max-h-[235px] sm:max-h-[270px] w-auto object-contain -mt-1 ${
+                      isActive
+                        ? "drop-shadow-[0_20px_22px_rgba(74,8,23,0.16)]"
+                        : ""
+                    }`}
+                  />
+                </motion.div>
+              );
+            })}
 
             {/* Subtle Left/Right Arrows */}
             <button
               type="button"
               onClick={stepPrev}
               aria-label="Previous"
-              className="absolute left-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
+              className="absolute left-1 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -234,48 +297,45 @@ export function HeroBagRail() {
               type="button"
               onClick={stepNext}
               aria-label="Next"
-              className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
+              className="absolute right-1 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* ===================== CALM EDITORIAL CAPTION DOCK ===================== */}
+        {/* ===================== INSTANT EDITORIAL CAPTION DOCK ===================== */}
         <div className="mt-4 sm:mt-6 text-center max-w-md mx-auto">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeBag.id}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.2 }}
-              className="space-y-1"
-            >
-              <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-ink tracking-tight">
-                {activeBag.nameEn}
-              </h1>
-              <div className="flex items-center justify-center flex-wrap gap-x-2 text-xs text-ink-muted font-num">
-                <span className="text-burgundy font-semibold">
-                  {formatEGP(activeBag.price)}
-                </span>
-                {activeBag.compareAtPrice &&
-                  activeBag.compareAtPrice > activeBag.price && (
-                    <span className="text-[11px] line-through text-ink-muted/75">
-                      {formatEGP(activeBag.compareAtPrice)}
-                    </span>
-                  )}
-                <span className="text-border">|</span>
-                <button
-                  type="button"
-                  onClick={() => setQuickInspectId(activeBag.id)}
-                  className="hover:text-burgundy underline underline-offset-4 transition"
-                >
-                  Inspect piece
-                </button>
-              </div>
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={activeBag.id}
+            initial={{ opacity: 0.35, y: 3 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
+            className="space-y-1"
+          >
+            <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-ink tracking-tight">
+              {activeBag.nameEn}
+            </h1>
+            <div className="flex items-center justify-center flex-wrap gap-x-2 text-xs text-ink-muted font-num">
+              <span className="text-burgundy font-semibold">
+                {formatEGP(activeBag.price)}
+              </span>
+              {activeBag.compareAtPrice &&
+                activeBag.compareAtPrice > activeBag.price && (
+                  <span className="text-[11px] line-through text-ink-muted/75">
+                    {formatEGP(activeBag.compareAtPrice)}
+                  </span>
+                )}
+              <span className="text-border">|</span>
+              <button
+                type="button"
+                onClick={() => setQuickInspectId(activeBag.id)}
+                className="hover:text-burgundy underline underline-offset-4 transition"
+              >
+                Inspect piece
+              </button>
+            </div>
+          </motion.div>
 
           {/* Minimal Dash Progress */}
           <div className="flex items-center justify-center gap-1.5 mt-3.5">
@@ -285,7 +345,7 @@ export function HeroBagRail() {
                 type="button"
                 aria-label={b.nameEn}
                 onClick={() => setActiveIndex(i)}
-                className={`h-[2px] transition-all ${
+                className={`h-[2px] transition-all duration-150 ${
                   i === safeIndex
                     ? "w-6 bg-burgundy"
                     : "w-2.5 bg-border hover:bg-gold"

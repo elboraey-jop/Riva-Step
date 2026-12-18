@@ -31,9 +31,10 @@ export function DepartmentPortal() {
 
           <div className="w-36 h-44 sm:w-44 sm:h-52 flex items-center justify-center shrink-0">
             <img
-              src="/images/bags/cutouts/bag-burgundy-crescent.png"
+              src="/images/bags/cutouts/bag-burgundy-crescent.webp"
               alt="Riva Step Handbags"
-              className="max-h-full w-auto object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.35)] group-hover:scale-105 transition-transform duration-500"
+              decoding="async"
+              className="max-h-full w-auto object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.35)] group-hover:scale-105 transition-transform duration-300"
             />
           </div>
         </Link>
@@ -61,9 +62,10 @@ export function DepartmentPortal() {
 
           <div className="w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center shrink-0">
             <img
-              src="/images/shoes/cutouts/nb-530-blush.png"
+              src="/images/shoes/cutouts/nb-530-blush.webp"
               alt="Riva Step Footwear"
-              className="max-h-full w-auto object-contain drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] group-hover:scale-105 transition-transform duration-500"
+              decoding="async"
+              className="max-h-full w-auto object-contain drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] group-hover:scale-105 transition-transform duration-300"
             />
           </div>
         </Link>

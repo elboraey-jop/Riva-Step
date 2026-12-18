@@ -2,13 +2,21 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 
+const SNAPPY_SPRING = {
+  type: "spring" as const,
+  stiffness: 460,
+  damping: 33,
+  mass: 0.55,
+};
+
 export function ShoesFloatingStage() {
-  const { products, merchandising, addToCart, setQuickInspectId } = useRivaStore();
+  const { products, merchandising, addToCart, setQuickInspectId } =
+    useRivaStore();
   const didDragRef = useRef(false);
 
   const stageShoes = useMemo(() => {
@@ -17,7 +25,9 @@ export function ShoesFloatingStage() {
       .map((id) => byId.get(id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p && p.active));
     if (curated.length > 0) return curated;
-    return products.filter((p) => p.department === "shoes" && p.active).slice(0, 5);
+    return products
+      .filter((p) => p.department === "shoes" && p.active)
+      .slice(0, 5);
   }, [products, merchandising.shoesStageProductIds]);
 
   const [idx, setIdx] = useState(0);
@@ -25,15 +35,15 @@ export function ShoesFloatingStage() {
 
   if (stageShoes.length === 0) return null;
 
-  const safeIdx = ((idx % stageShoes.length) + stageShoes.length) % stageShoes.length;
-  const prevIdx = (safeIdx - 1 + stageShoes.length) % stageShoes.length;
-  const nextIdx = (safeIdx + 1) % stageShoes.length;
+  const total = stageShoes.length;
+  const safeIdx = ((idx % total) + total) % total;
+  const prevIdx = (safeIdx - 1 + total) % total;
+  const nextIdx = (safeIdx + 1) % total;
 
   const current = stageShoes[safeIdx];
-  const prevShoe = stageShoes[prevIdx];
-  const nextShoe = stageShoes[nextIdx];
 
-  const availableSizes = current.shoeSpecs?.sizes.filter((s) => s.stock > 0) ?? [];
+  const availableSizes =
+    current.shoeSpecs?.sizes.filter((s) => s.stock > 0) ?? [];
   const activeSize =
     availableSizes.find((s) => s.size === selectedSize)?.size ??
     availableSizes[0]?.size ??
@@ -60,81 +70,128 @@ export function ShoesFloatingStage() {
           </Link>
         </div>
 
-        {/* Clean Floating Stage (Zero Boxes) */}
-        <div className="relative py-4">
-          <div className="relative grid grid-cols-12 items-center min-h-[190px] sm:min-h-[260px]">
-            {/* Left Blurred Neighbor */}
-            <button
-              type="button"
-              onClick={() => setIdx((p) => p - 1)}
-              aria-label="Previous shoe"
-              className="flex col-span-3 items-center justify-center translate-y-12 sm:translate-y-16 opacity-40 sm:opacity-35 blur-[1.5px] scale-75 hover:opacity-70 hover:blur-0 transition duration-300 cursor-pointer z-10"
-            >
-              <img
-                src={prevShoe.cutoutImage || prevShoe.images[0]}
-                alt={prevShoe.nameEn}
-                className="h-20 sm:h-auto sm:max-h-36 w-auto max-w-none sm:max-w-full object-contain -rotate-6"
-              />
-            </button>
+        {/* Pre-mounted Zero-Lag GPU Floating Stage */}
+        <div className="relative py-3">
+          <div className="relative h-[190px] sm:h-[260px] flex items-center justify-center">
+            {stageShoes.map((shoe, i) => {
+              const isActive = i === safeIdx;
+              const isPrev = total > 1 && i === prevIdx;
+              const isNext =
+                total > 2
+                  ? i === nextIdx
+                  : total === 2 && i === nextIdx && !isPrev;
 
-            {/* Center Levitating Shoe Cutout */}
-            <div className="col-span-6 flex flex-col items-center justify-center relative z-20">
-              <AnimatePresence mode="wait">
+              const role = isActive
+                ? "active"
+                : isPrev
+                  ? "prev"
+                  : isNext
+                    ? "next"
+                    : "hidden";
+
+              const animateTarget =
+                role === "active"
+                  ? {
+                      x: "0%",
+                      y: 0,
+                      scale: 1,
+                      opacity: 1,
+                      rotate: 0,
+                    }
+                  : role === "prev"
+                    ? {
+                        x: "-92%",
+                        y: 48,
+                        scale: 0.48,
+                        opacity: 0.38,
+                        rotate: -6,
+                      }
+                    : role === "next"
+                      ? {
+                          x: "92%",
+                          y: 48,
+                          scale: 0.48,
+                          opacity: 0.38,
+                          rotate: 6,
+                        }
+                      : {
+                          x: "0%",
+                          y: 26,
+                          scale: 0.35,
+                          opacity: 0,
+                          rotate: 0,
+                        };
+
+              return (
                 <motion.div
-                  key={current.id}
-                  drag="x"
+                  key={shoe.id}
+                  initial={false}
+                  animate={animateTarget}
+                  transition={SNAPPY_SPRING}
+                  drag={isActive ? "x" : false}
                   dragConstraints={{ left: 0, right: 0 }}
-                  dragElastic={0.16}
+                  dragElastic={0.14}
                   onDragStart={() => {
                     didDragRef.current = true;
                   }}
                   onDragEnd={(_, info) => {
-                    if (info.offset.x > 40) setIdx((p) => p - 1);
-                    else if (info.offset.x < -40) setIdx((p) => p + 1);
+                    if (info.offset.x > 32 || info.velocity.x > 300) {
+                      setIdx((p) => p - 1);
+                    } else if (info.offset.x < -32 || info.velocity.x < -300) {
+                      setIdx((p) => p + 1);
+                    }
                     setTimeout(() => {
                       didDragRef.current = false;
                     }, 0);
                   }}
                   onClick={() => {
-                    if (!didDragRef.current) setQuickInspectId(current.id);
+                    if (isActive) {
+                      if (!didDragRef.current) setQuickInspectId(shoe.id);
+                    } else if (isPrev) {
+                      setIdx((p) => p - 1);
+                    } else if (isNext) {
+                      setIdx((p) => p + 1);
+                    }
                   }}
-                  initial={{ opacity: 0, scale: 0.92 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
-                  transition={{ duration: 0.28 }}
-                  className="flex flex-col items-center cursor-grab active:cursor-grabbing"
+                  style={{
+                    willChange: "transform, opacity",
+                    zIndex: isActive ? 20 : isPrev || isNext ? 10 : 0,
+                    pointerEvents: role === "hidden" ? "none" : "auto",
+                    filter: isPrev || isNext ? "blur(1.5px)" : "none",
+                  }}
+                  className={`absolute flex flex-col items-center justify-center w-[54%] max-w-[225px] sm:w-[44%] sm:max-w-[330px] select-none ${
+                    isActive
+                      ? "cursor-grab active:cursor-grabbing"
+                      : "cursor-pointer hover:opacity-75 transition-opacity"
+                  }`}
                 >
-                  <motion.img
-                    animate={{ y: [0, -7, 0] }}
-                    transition={{ repeat: Infinity, duration: 3.8, ease: "easeInOut" }}
-                    src={current.cutoutImage || current.images[0]}
-                    alt={current.nameEn}
+                  <img
+                    src={shoe.cutoutImage || shoe.images[0]}
+                    alt={shoe.nameEn}
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
                     draggable={false}
-                    className="h-36 sm:h-56 w-auto max-w-[210px] sm:max-w-full object-contain drop-shadow-[0_24px_24px_rgba(34,17,21,0.16)]"
+                    className="h-36 sm:h-56 w-auto max-w-full object-contain drop-shadow-[0_24px_24px_rgba(34,17,21,0.16)]"
                   />
-                  <div className="w-32 sm:w-48 h-2.5 rounded-full bg-ink/10 blur-md mt-2" />
+                  <div
+                    className={`w-32 sm:w-48 h-2.5 rounded-full bg-ink/10 blur-md mt-2 transition-opacity duration-150 ${
+                      isActive ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
                 </motion.div>
-              </AnimatePresence>
-            </div>
-
-            {/* Right Blurred Neighbor */}
-            <button
-              type="button"
-              onClick={() => setIdx((p) => p + 1)}
-              aria-label="Next shoe"
-              className="flex col-span-3 items-center justify-center translate-y-12 sm:translate-y-16 opacity-40 sm:opacity-35 blur-[1.5px] scale-75 hover:opacity-70 hover:blur-0 transition duration-300 cursor-pointer z-10"
-            >
-              <img
-                src={nextShoe.cutoutImage || nextShoe.images[0]}
-                alt={nextShoe.nameEn}
-                className="h-20 sm:h-auto sm:max-h-36 w-auto max-w-none sm:max-w-full object-contain rotate-6"
-              />
-            </button>
+              );
+            })}
           </div>
 
           {/* Minimal Metadata & EU Size Selector */}
           <div className="mt-10 sm:mt-12 flex flex-col items-center text-center gap-3.5">
-            <div>
+            <motion.div
+              key={current.id}
+              initial={{ opacity: 0.4, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: "easeOut" }}
+            >
               <p className="text-[10px] tracking-[0.22em] uppercase text-gold font-medium">
                 {current.brand}
               </p>
@@ -148,13 +205,14 @@ export function ShoesFloatingStage() {
                 <span className="text-sm font-semibold text-burgundy">
                   {formatEGP(current.price)}
                 </span>
-                {current.compareAtPrice && current.compareAtPrice > current.price && (
-                  <span className="text-xs line-through text-ink-muted">
-                    {formatEGP(current.compareAtPrice)}
-                  </span>
-                )}
+                {current.compareAtPrice &&
+                  current.compareAtPrice > current.price && (
+                    <span className="text-xs line-through text-ink-muted">
+                      {formatEGP(current.compareAtPrice)}
+                    </span>
+                  )}
               </div>
-            </div>
+            </motion.div>
 
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {availableSizes.map((s) => (

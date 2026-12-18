@@ -202,8 +202,17 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
                   : parsed.settings.announcementText,
             }
           : SEED_SETTINGS;
+        const normalizedProducts = parsed.products?.length
+          ? parsed.products.map((p) => ({
+              ...p,
+              cutoutImage: p.cutoutImage?.replace(
+                /^(\/images\/(?:bags|shoes)\/cutouts\/.+)\.png$/,
+                "$1.webp"
+              ),
+            }))
+          : SEED_PRODUCTS;
         setState({
-          products: parsed.products?.length ? parsed.products : SEED_PRODUCTS,
+          products: normalizedProducts,
           orders: parsed.orders ? parsed.orders : SEED_ORDERS,
           shipping: parsed.shipping ?? SEED_SHIPPING,
           settings: hydratedSettings,

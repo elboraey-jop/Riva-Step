@@ -20,7 +20,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1450,
     compareAtPrice: 1750,
     images: ["/images/bags/bag-burgundy-crescent.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-burgundy-crescent.png",
+    cutoutImage: "/images/bags/cutouts/bag-burgundy-crescent.webp",
     hookAnchorX: 50.1,
     badge: "الأكثر مبيعاً",
     descriptionAr:
@@ -52,7 +52,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1390,
     compareAtPrice: 1650,
     images: ["/images/bags/bag-noir-moon.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-noir-moon.png",
+    cutoutImage: "/images/bags/cutouts/bag-noir-moon.webp",
     hookAnchorX: 49.9,
     badge: "جديد",
     descriptionAr:
@@ -84,7 +84,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1580,
     compareAtPrice: 1890,
     images: ["/images/bags/bag-ivory-quilted.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-ivory-quilted.png",
+    cutoutImage: "/images/bags/cutouts/bag-ivory-quilted.webp",
     hookAnchorX: 46.5,
     badge: "الأكثر مبيعاً",
     descriptionAr:
@@ -115,7 +115,7 @@ export const SEED_PRODUCTS: Product[] = [
     brand: "Riva Atelier",
     price: 1650,
     images: ["/images/bags/bag-caramel-tote.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-caramel-tote.png",
+    cutoutImage: "/images/bags/cutouts/bag-caramel-tote.webp",
     hookAnchorX: 52.4,
     badge: "جديد",
     descriptionAr:
@@ -147,7 +147,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1320,
     compareAtPrice: 1550,
     images: ["/images/bags/bag-blush-bowler.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-blush-bowler.png",
+    cutoutImage: "/images/bags/cutouts/bag-blush-bowler.webp",
     hookAnchorX: 51.3,
     badge: "كمية محدودة",
     descriptionAr:
@@ -178,7 +178,7 @@ export const SEED_PRODUCTS: Product[] = [
     brand: "Riva Atelier",
     price: 1490,
     images: ["/images/bags/bag-espresso-saddle.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-espresso-saddle.png",
+    cutoutImage: "/images/bags/cutouts/bag-espresso-saddle.webp",
     hookAnchorX: 50.2,
     badge: "جديد",
     descriptionAr:
@@ -210,7 +210,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1290,
     compareAtPrice: 1490,
     images: ["/images/bags/bag-champagne-clutch.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-champagne-clutch.png",
+    cutoutImage: "/images/bags/cutouts/bag-champagne-clutch.webp",
     hookAnchorX: 50.7,
     badge: "خصم",
     descriptionAr:
@@ -241,7 +241,7 @@ export const SEED_PRODUCTS: Product[] = [
     brand: "Riva Atelier",
     price: 1790,
     images: ["/images/bags/bag-burgundy-suede-tote.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-burgundy-suede-tote.png",
+    cutoutImage: "/images/bags/cutouts/bag-burgundy-suede-tote.webp",
     hookAnchorX: 51.3,
     badge: "الأكثر مبيعاً",
     descriptionAr:
@@ -272,7 +272,7 @@ export const SEED_PRODUCTS: Product[] = [
     brand: "Riva Atelier",
     price: 1250,
     images: ["/images/bags/bag-taupe-crossbody.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-taupe-crossbody.png",
+    cutoutImage: "/images/bags/cutouts/bag-taupe-crossbody.webp",
     hookAnchorX: 51.7,
     badge: "",
     descriptionAr:
@@ -304,7 +304,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1350,
     compareAtPrice: 1590,
     images: ["/images/bags/bag-pearl-mini.jpg"],
-    cutoutImage: "/images/bags/cutouts/bag-pearl-mini.png",
+    cutoutImage: "/images/bags/cutouts/bag-pearl-mini.webp",
     hookAnchorX: 59.9,
     badge: "جديد",
     descriptionAr:
@@ -338,7 +338,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1650,
     compareAtPrice: 1950,
     images: ["/images/shoes/adidas-samba-cream.webp"],
-    cutoutImage: "/images/shoes/cutouts/adidas-samba-cream.png",
+    cutoutImage: "/images/shoes/cutouts/adidas-samba-cream.webp",
     badge: "الأكثر مبيعاً",
     descriptionAr:
       "Low-profile retro classic in warm sand cream leather and soft suede T-toe overlay, tailored to pair seamlessly with neutral wardrobes.",
@@ -375,7 +375,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1850,
     compareAtPrice: 2150,
     images: ["/images/shoes/nb-530-blush.webp"],
-    cutoutImage: "/images/shoes/cutouts/nb-530-blush.png",
+    cutoutImage: "/images/shoes/cutouts/nb-530-blush.webp",
     badge: "الأكثر مبيعاً",
     descriptionAr:
       "Breathable white mesh runner accented with soft blush pink and metallic silver overlays over cushioned ABZORB midsole support.",
@@ -412,7 +412,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 1750,
     compareAtPrice: 2050,
     images: ["/images/shoes/nike-court-lift.webp"],
-    cutoutImage: "/images/shoes/cutouts/nike-court-lift.png",
+    cutoutImage: "/images/shoes/cutouts/nike-court-lift.webp",
     badge: "جديد",
     descriptionAr:
       "Elevated platform court sneaker in crisp white leather with black Swoosh and warm tan welt detail for subtle height without bulk.",
@@ -449,7 +449,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 2450,
     compareAtPrice: 2850,
     images: ["/images/shoes/dior-b22-white.webp"],
-    cutoutImage: "/images/shoes/cutouts/dior-b22-white.png",
+    cutoutImage: "/images/shoes/cutouts/dior-b22-white.webp",
     badge: "كمية محدودة",
     descriptionAr:
       "Atelier-grade pearl white chunky silhouette with sculpted reflective overlays and balanced padded sole for elevated street poise.",
@@ -627,7 +627,7 @@ export const SEED_PRODUCTS: Product[] = [
     price: 2150,
     compareAtPrice: 2450,
     images: ["/images/shoes/nb-9060-soft.webp"],
-    cutoutImage: "/images/shoes/cutouts/nb-9060-soft.png",
+    cutoutImage: "/images/shoes/cutouts/nb-9060-soft.webp",
     badge: "الأكثر مبيعاً",
     descriptionAr:
       "Futuristic sculpted 9060 silhouette blending cream suede panels with dual ABZORB and SBS cushioning for cloud-like stability.",
