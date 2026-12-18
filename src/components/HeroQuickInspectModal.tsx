@@ -20,15 +20,10 @@ export function HeroQuickInspectModal() {
   const product = products.find((p) => p.id === quickInspectId);
   const [specsOpen, setSpecsOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<number>(38);
+  const [prevInspectId, setPrevInspectId] = useState<string | null>(quickInspectId);
 
-  const availableSizes =
-    product?.shoeSpecs?.sizes.filter((s) => s.stock > 0) ?? [];
-  const activeSize =
-    availableSizes.find((s) => s.size === selectedSize)?.size ??
-    availableSizes[0]?.size ??
-    38;
-
-  useEffect(() => {
+  if (quickInspectId !== prevInspectId) {
+    setPrevInspectId(quickInspectId);
     setSpecsOpen(false);
     if (product?.shoeSpecs) {
       const firstAvail = product.shoeSpecs.sizes.find((s) => s.stock > 0)?.size;
@@ -37,7 +32,14 @@ export function HeroQuickInspectModal() {
       );
       setSelectedSize(has38 ? 38 : firstAvail ?? 38);
     }
-  }, [product]);
+  }
+
+  const availableSizes =
+    product?.shoeSpecs?.sizes.filter((s) => s.stock > 0) ?? [];
+  const activeSize =
+    availableSizes.find((s) => s.size === selectedSize)?.size ??
+    availableSizes[0]?.size ??
+    38;
 
   useEffect(() => {
     if (!product) return;

@@ -3,6 +3,7 @@ import { Alexandria, Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/goo
 import "./globals.css";
 import { RivaStoreProvider } from "@/context/RivaStoreContext";
 import { StorefrontChrome } from "@/components/StorefrontChrome";
+import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-sans-en",
@@ -24,12 +25,23 @@ const alexandria = Alexandria({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || "https://rivastep.eg"
+  ),
   title: "Riva Step — Women's Bags & Footwear",
   description:
     "Online women's luxury bags & footwear boutique in Egypt. Nationwide delivery in 2–4 days with inspection before payment.",
   icons: {
     icon: "/brand/favicon-circle.png",
     apple: "/brand/favicon-circle.png",
+  },
+  openGraph: {
+    siteName: "Riva Step",
+    type: "website",
+    title: "Riva Step — Women's Bags & Footwear",
+    description:
+      "Online women's luxury bags & footwear boutique in Egypt. Nationwide delivery in 2–4 days with inspection before payment.",
+    images: ["/images/bags/bag-burgundy-crescent.jpg"],
   },
 };
 
@@ -79,6 +91,7 @@ export default function RootLayout({
         ))}
       </head>
       <body className="font-sans bg-cream text-ink antialiased selection:bg-burgundy selection:text-cream min-h-screen flex flex-col">
+        <AnalyticsScripts />
         <RivaStoreProvider>
           <StorefrontChrome>{children}</StorefrontChrome>
         </RivaStoreProvider>

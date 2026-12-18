@@ -310,51 +310,54 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
   }, [toastMessage]);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedState>;
-        const LEGACY_ANNOUNCEMENT =
-          "Complimentary delivery across Egypt over EGP 2,800 · Code: RIVA10 · 2–4 Days Delivery";
-        const hydratedSettings = parsed.settings
-          ? {
-              ...SEED_SETTINGS,
-              ...parsed.settings,
-              announcementText:
-                parsed.settings.announcementText === LEGACY_ANNOUNCEMENT
-                  ? SEED_SETTINGS.announcementText
-                  : parsed.settings.announcementText,
-            }
-          : SEED_SETTINGS;
-        const normalizedProducts = parsed.products?.length
-          ? parsed.products.map((p) => ({
-              ...p,
-              cutoutImage: p.cutoutImage?.replace(
-                /^(\/images\/(?:bags|shoes)\/cutouts\/.+)\.png$/,
-                "$1.webp"
-              ),
-            }))
-          : SEED_PRODUCTS;
-        setState({
-          products: normalizedProducts,
-          orders: parsed.orders ? parsed.orders : SEED_ORDERS,
-          shipping: parsed.shipping ?? SEED_SHIPPING,
-          settings: hydratedSettings,
-          merchandising: parsed.merchandising ?? SEED_MERCHANDISING,
-          lookPairings: parsed.lookPairings ?? SEED_LOOK_PAIRINGS,
-          coupons: parsed.coupons?.length ? parsed.coupons : DEFAULT_COUPONS,
-          reviews: parsed.reviews?.length ? parsed.reviews : DEFAULT_REVIEWS,
-          messages: parsed.messages ?? [],
-          cart: parsed.cart ?? [],
-          wishlist: parsed.wishlist ?? [],
-          customer: parsed.customer ?? null,
-        });
+    const timer = setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<PersistedState>;
+          const LEGACY_ANNOUNCEMENT =
+            "Complimentary delivery across Egypt over EGP 2,800 · Code: RIVA10 · 2–4 Days Delivery";
+          const hydratedSettings = parsed.settings
+            ? {
+                ...SEED_SETTINGS,
+                ...parsed.settings,
+                announcementText:
+                  parsed.settings.announcementText === LEGACY_ANNOUNCEMENT
+                    ? SEED_SETTINGS.announcementText
+                    : parsed.settings.announcementText,
+              }
+            : SEED_SETTINGS;
+          const normalizedProducts = parsed.products?.length
+            ? parsed.products.map((p) => ({
+                ...p,
+                cutoutImage: p.cutoutImage?.replace(
+                  /^(\/images\/(?:bags|shoes)\/cutouts\/.+)\.png$/,
+                  "$1.webp"
+                ),
+              }))
+            : SEED_PRODUCTS;
+          setState({
+            products: normalizedProducts,
+            orders: parsed.orders ? parsed.orders : SEED_ORDERS,
+            shipping: parsed.shipping ?? SEED_SHIPPING,
+            settings: hydratedSettings,
+            merchandising: parsed.merchandising ?? SEED_MERCHANDISING,
+            lookPairings: parsed.lookPairings ?? SEED_LOOK_PAIRINGS,
+            coupons: parsed.coupons?.length ? parsed.coupons : DEFAULT_COUPONS,
+            reviews: parsed.reviews?.length ? parsed.reviews : DEFAULT_REVIEWS,
+            messages: parsed.messages ?? [],
+            cart: parsed.cart ?? [],
+            wishlist: parsed.wishlist ?? [],
+            customer: parsed.customer ?? null,
+          });
+        }
+      } catch (e) {
+        console.error("Failed to read stored Riva Step state:", e);
+      } finally {
+        setHydrated(true);
       }
-    } catch (e) {
-      console.error("Failed to read stored Riva Step state:", e);
-    } finally {
-      setHydrated(true);
-    }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {

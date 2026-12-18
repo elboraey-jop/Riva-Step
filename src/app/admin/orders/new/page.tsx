@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
 import type {
   Department,
   OrderItem,
@@ -35,6 +36,7 @@ export default function AdminManualOrderPage() {
   const [pickerDept, setPickerDept] = useState<Department>("bags");
   const [pickerQuery, setPickerQuery] = useState("");
   const [items, setItems] = useState<OrderItem[]>([]);
+  const [error, setError] = useState("");
 
   const pickerProducts = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
@@ -83,12 +85,19 @@ export default function AdminManualOrderPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
+    const cleanPhone = normalizeEgyptPhone(customerPhone);
     if (!customerName.trim() || !customerPhone.trim() || items.length === 0)
       return;
 
+    if (!isValidEgyptPhone(cleanPhone)) {
+      setError("يرجى إدخال رقم موبايل مصري صحيح (مثال: 010xxxxxxxx)");
+      return;
+    }
+
     createManualOrder({
       customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
+      customerPhone: cleanPhone,
       governorate,
       city: city.trim() || governorate,
       address: address.trim() || "سيتم التأكيد هاتفياً",
@@ -309,6 +318,12 @@ export default function AdminManualOrderPage() {
         {/* Left: Customer & Payment Summary */}
         <div className="lg:col-span-5 p-5 rounded-2xl bg-card border border-border space-y-4 lg:sticky lg:top-20">
           <h2 className="text-sm font-bold text-ink">بيانات العميلة والدفع</h2>
+
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+              {error}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>

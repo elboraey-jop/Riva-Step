@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
-import { getServerProducts, getServerSettings } from "@/lib/serverCatalog";
+import {
+  getServerCoupon,
+  getServerProducts,
+  getServerSettings,
+  getServerShipping,
+} from "@/lib/serverCatalog";
 import { SEED_SHIPPING } from "@/data/seed";
 import {
   checkRateLimit,
@@ -299,9 +304,11 @@ export async function POST(req: NextRequest) {
 
     // ==================== FALLBACK PATH (BEFORE FIREBASE_PRIVATE_KEY IS CONFIGURED) ====================
     // Still validates prices & totals server-side against live Firestore REST catalog!
-    const [catalog, settings] = await Promise.all([
+    const [catalog, settings, shipping, coupon] = await Promise.all([
       getServerProducts(),
       getServerSettings(),
+      getServerShipping(),
+      body.promoCode ? getServerCoupon(body.promoCode) : Promise.resolve(null),
     ]);
     const byId = new Map(catalog.map((p) => [p.id, p]));
     const verifiedItems: OrderItem[] = [];
@@ -332,11 +339,11 @@ export async function POST(req: NextRequest) {
     const { discountAmount, appliedCode } = computeCouponDiscount(
       subtotal,
       body.promoCode,
-      null,
+      coupon,
       settings
     );
     const afterDiscount = Math.max(0, subtotal - discountAmount);
-    const shippingFee = computeShippingFee(SEED_SHIPPING, governorate, afterDiscount);
+    const shippingFee = computeShippingFee(shipping, governorate, afterDiscount);
     const total = afterDiscount + shippingFee;
 
     const order: Order = {

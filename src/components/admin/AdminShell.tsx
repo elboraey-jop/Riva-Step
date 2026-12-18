@@ -58,7 +58,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
 
-  const NavItems = ({ onNavigate }: { onNavigate?: () => void }) => (
+  const renderNavItems = (onNavigate?: () => void) => (
     <nav className="space-y-1">
       {ADMIN_NAV.map((item) => {
         const Icon = item.icon;
@@ -100,7 +100,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     </nav>
   );
 
-  const SidebarFooter = ({ onNavigate }: { onNavigate?: () => void }) => (
+  const renderSidebarFooter = (onNavigate?: () => void) => (
     <div className="space-y-3 pt-4 border-t border-border">
       <div className="px-2 space-y-1">
         <div className="flex items-center gap-2 text-[11px] text-ink-muted">
@@ -158,10 +158,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <RivaLogo variant="burgundy" compact />
             <span className="text-[11px] text-gold font-semibold">الإدارة</span>
           </div>
-          <NavItems />
+          {renderNavItems()}
         </div>
 
-        <SidebarFooter />
+        {renderSidebarFooter()}
       </aside>
 
       {/* Mobile Sticky Top Header */}
@@ -227,10 +227,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <NavItems onNavigate={() => setMobileMenuOpen(false)} />
+                {renderNavItems(() => setMobileMenuOpen(false))}
               </div>
 
-              <SidebarFooter onNavigate={() => setMobileMenuOpen(false)} />
+              {renderSidebarFooter(() => setMobileMenuOpen(false))}
             </motion.aside>
           </div>
         )}

@@ -1,21 +1,65 @@
 "use client";
 
 import React, { useState } from "react";
-import { Mail, MessageCircle, Phone, Send } from "lucide-react";
+import {
+  CheckCircle2,
+  Loader2,
+  Mail,
+  MessageCircle,
+  Phone,
+  Send,
+} from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
+import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
 
 export default function ContactPage() {
   const { settings, showToast } = useRivaStore();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [msg, setMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    showToast("Message received. Our team will reach out shortly.");
-    setName("");
-    setPhone("");
-    setMsg("");
+    setError("");
+    setSent(false);
+
+    const cleanPhone = normalizeEgyptPhone(phone);
+    if (!isValidEgyptPhone(cleanPhone)) {
+      setError(
+        "Please enter a valid Egyptian mobile number (e.g. 010xxxxxxxx)."
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: cleanPhone,
+          message: msg.trim(),
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        setError(data.error || "Unable to send your message right now.");
+        return;
+      }
+      setSent(true);
+      showToast("Message received. Our team will reach out shortly.");
+      setName("");
+      setPhone("");
+      setMsg("");
+    } catch {
+      setError("Network error. Please try again or reach us via WhatsApp.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -108,12 +152,29 @@ export default function ContactPage() {
         </div>
 
         <form
-          onSubmit={handleSubmit}
+          onSubmit={(e) => void handleSubmit(e)}
           className="md:col-span-7 p-6 sm:p-8 bg-card border border-border space-y-4"
         >
           <h2 className="font-editorial text-2xl font-semibold text-ink">
             Send an Inquiry
           </h2>
+
+          {error && (
+            <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">
+              {error}
+            </div>
+          )}
+
+          {sent && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Thank you! Your inquiry has been saved and our care team will
+                contact you soon.
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
               type="text"
@@ -128,7 +189,7 @@ export default function ContactPage() {
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Mobile Number"
+              placeholder="Mobile Number (010...)"
               className="h-11 px-3.5 bg-cream border border-border text-sm font-num focus:outline-none focus:border-burgundy"
             />
           </div>
@@ -142,10 +203,15 @@ export default function ContactPage() {
           />
           <button
             type="submit"
-            className="h-11 px-6 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center gap-2 hover:bg-burgundy-deep transition"
+            disabled={submitting}
+            className="h-11 px-6 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center gap-2 hover:bg-burgundy-deep disabled:opacity-60 transition"
           >
-            <Send className="w-3.5 h-3.5" />
-            <span>Send Message</span>
+            {submitting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Send className="w-3.5 h-3.5" />
+            )}
+            <span>{submitting ? "Sending..." : "Send Message"}</span>
           </button>
         </form>
       </div>

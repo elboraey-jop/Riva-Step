@@ -1,5 +1,10 @@
-import { SEED_PRODUCTS, SEED_SETTINGS } from "@/data/seed";
-import type { Product, SiteSettings } from "@/types/store";
+import { SEED_PRODUCTS, SEED_SETTINGS, SEED_SHIPPING } from "@/data/seed";
+import type {
+  Coupon,
+  Product,
+  ShippingConfig,
+  SiteSettings,
+} from "@/types/store";
 
 type FsValue =
   | { stringValue: string }
@@ -81,5 +86,43 @@ export async function getServerSettings(): Promise<SiteSettings> {
     return { ...SEED_SETTINGS, ...decodeFsDoc<SiteSettings>(json) };
   } catch {
     return SEED_SETTINGS;
+  }
+}
+
+export async function getServerShipping(): Promise<ShippingConfig> {
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  if (!projectId) return SEED_SHIPPING;
+
+  try {
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/config/shipping`,
+      { next: { revalidate: 60 } }
+    );
+    if (!res.ok) return SEED_SHIPPING;
+    const json = (await res.json()) as { fields?: Record<string, FsValue> };
+    if (!json.fields) return SEED_SHIPPING;
+    return { ...SEED_SHIPPING, ...decodeFsDoc<ShippingConfig>(json) };
+  } catch {
+    return SEED_SHIPPING;
+  }
+}
+
+export async function getServerCoupon(code: string): Promise<Coupon | null> {
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  const cleanCode = code.trim().toUpperCase();
+  if (!projectId || !cleanCode) return null;
+
+  try {
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/coupons/${encodeURIComponent(cleanCode)}`,
+      { next: { revalidate: 30 } }
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as { fields?: Record<string, FsValue> };
+    if (!json.fields) return null;
+    const decoded = decodeFsDoc<Coupon>(json);
+    return decoded?.code ? decoded : null;
+  } catch {
+    return null;
   }
 }

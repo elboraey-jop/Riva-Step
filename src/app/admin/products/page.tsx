@@ -18,6 +18,7 @@ import {
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 import { uploadImageToCloudinary } from "@/lib/cloudinary";
+import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import type { Department, Product, ShoeSizeStock } from "@/types/store";
 
 type AdminProductTab = "bags" | "shoes" | "all";
@@ -41,20 +42,24 @@ export default function AdminProductsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [pendingDeleteProduct, setPendingDeleteProduct] =
+    useState<Product | null>(null);
   const [dept, setDept] = useState<Department>("bags");
   const [name, setName] = useState("");
   const [brand, setBrand] = useState("Riva Atelier");
   const [price, setPrice] = useState<number>(1450);
   const [compareAtPrice, setCompareAtPrice] = useState<string>("");
   const [imageUrl, setImageUrl] = useState("/images/bags/bag-burgundy-crescent.jpg");
+  const [imagePublicId, setImagePublicId] = useState<string | undefined>(undefined);
   const [cutoutUrl, setCutoutUrl] = useState("");
+  const [cutoutPublicId, setCutoutPublicId] = useState<string | undefined>(undefined);
   const [description, setDescription] = useState("");
   const [bagStock, setBagStock] = useState<number>(15);
-  const [dimensions, setDimensions] = useState("24 × 17 × 8 سم");
-  const [strapType, setStrapType] = useState("حزام كتف وكروس");
-  const [material, setMaterial] = useState("جلد صناعي فاخر");
+  const [dimensions, setDimensions] = useState("24 × 17 × 8 cm");
+  const [strapType, setStrapType] = useState("Shoulder & crossbody straps");
+  const [material, setMaterial] = useState("Supple fine-grain eco-leather");
   const [shoeSizes, setShoeSizes] = useState<ShoeSizeStock[]>(DEFAULT_SHOE_SIZES);
-  const [shoeSoleType, setShoeSoleType] = useState("نعل خفيف مبطن");
+  const [shoeSoleType, setShoeSoleType] = useState("Cushioned lightweight sole");
   const [uploadingMain, setUploadingMain] = useState(false);
   const [uploadingCutout, setUploadingCutout] = useState(false);
 
@@ -85,9 +90,15 @@ export default function AdminProductsPage() {
         ? "/images/bags/bag-burgundy-crescent.jpg"
         : "/images/shoes/adidas-samba-cream.webp"
     );
+    setImagePublicId(undefined);
     setCutoutUrl("");
+    setCutoutPublicId(undefined);
     setDescription("");
     setBagStock(15);
+    setDimensions("24 × 17 × 8 cm");
+    setStrapType("Shoulder & crossbody straps");
+    setMaterial("Supple fine-grain eco-leather");
+    setShoeSoleType("Cushioned lightweight sole");
     setShoeSizes(DEFAULT_SHOE_SIZES);
     setModalOpen(true);
   };
@@ -100,7 +111,9 @@ export default function AdminProductsPage() {
     setPrice(p.price);
     setCompareAtPrice(p.compareAtPrice ? String(p.compareAtPrice) : "");
     setImageUrl(p.images[0] || "");
+    setImagePublicId(p.imagePublicId);
     setCutoutUrl(p.cutoutImage || "");
+    setCutoutPublicId(p.cutoutPublicId);
     setDescription(p.descriptionAr);
     if (p.bagSpecs) {
       setBagStock(p.stock);
@@ -128,9 +141,14 @@ export default function AdminProductsPage() {
     try {
       const folder =
         target === "cutout" ? "riva-step/cutouts" : "riva-step/products";
-      const { url, via } = await uploadImageToCloudinary(file, folder);
-      if (target === "main") setImageUrl(url);
-      else setCutoutUrl(url);
+      const { url, publicId, via } = await uploadImageToCloudinary(file, folder);
+      if (target === "main") {
+        setImageUrl(url);
+        setImagePublicId(publicId);
+      } else {
+        setCutoutUrl(url);
+        setCutoutPublicId(publicId);
+      }
 
       showToast(
         via === "cloudinary"
@@ -171,12 +189,15 @@ export default function AdminProductsPage() {
       compareAtPrice: validCompare,
       images: [imageUrl.trim() || "/images/bags/bag-burgundy-crescent.jpg"],
       cutoutImage: cutoutUrl.trim() || undefined,
+      imagePublicId,
+      cutoutPublicId,
       hookAnchorX: editingProduct?.hookAnchorX,
       badge: editingProduct?.badge ?? "",
-      descriptionAr: description.trim() || "قطعة مختارة من ريفا ستيب.",
+      descriptionAr:
+        description.trim() || "Signature piece curated by Riva Step.",
       highlightsAr: editingProduct?.highlightsAr ?? [
-        "خامات مختارة بعناية",
-        "معاينة كاملة قبل الاستلام",
+        "Selected premium materials",
+        "Full inspection before payment",
       ],
       active: editingProduct ? editingProduct.active : true,
       stock: dept === "bags" ? Number(bagStock) || 0 : totalShoeStock,
@@ -191,7 +212,7 @@ export default function AdminProductsPage() {
               material,
               capacityNote:
                 editingProduct?.bagSpecs?.capacityNote ||
-                "يناسب الموبايل والمحفظة والاحتياجات اليومية",
+                "Fits phone, wallet, keys & daily essentials",
             }
           : undefined,
       shoeSpecs:
@@ -377,7 +398,7 @@ export default function AdminProductsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteProduct(p.id)}
+                  onClick={() => setPendingDeleteProduct(p)}
                   aria-label="حذف المنتج"
                   className="w-8 h-8 rounded-full border border-border bg-cream/70 text-ink-muted hover:bg-red-600 hover:text-white hover:border-red-600 flex items-center justify-center transition"
                 >
@@ -555,7 +576,12 @@ export default function AdminProductsPage() {
             {/* Department-Specific Specs */}
             {dept === "bags" ? (
               <div className="p-4 rounded-xl bg-card border border-border space-y-3 text-xs">
-                <h3 className="font-bold text-burgundy">مواصفات الشنطة</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-burgundy">مواصفات الشنطة</h3>
+                  <span className="text-[10px] text-ink-muted">
+                    (يظهر في المتجر بالإنجليزية)
+                  </span>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="font-semibold block mb-1">المخزون</label>
@@ -599,7 +625,12 @@ export default function AdminProductsPage() {
               </div>
             ) : (
               <div className="p-4 rounded-xl bg-card border border-border space-y-3 text-xs">
-                <h3 className="font-bold text-burgundy">مقاسات الشوز والمخزون</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-burgundy">مقاسات الشوز والمخزون</h3>
+                  <span className="text-[10px] text-ink-muted">
+                    (النعل والخامة يظهران بالإنجليزية)
+                  </span>
+                </div>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                   {shoeSizes.map((s, idx) => (
                     <div
@@ -651,12 +682,19 @@ export default function AdminProductsPage() {
             )}
 
             <div className="text-xs">
-              <label className="font-semibold block mb-1">الوصف</label>
+              <label className="font-semibold block mb-1">
+                الوصف{" "}
+                <span className="text-[10px] font-normal text-ink-muted">
+                  (يظهر في المتجر بالإنجليزية)
+                </span>
+              </label>
               <textarea
                 rows={2}
+                dir="ltr"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full p-3 rounded-xl bg-card border border-border focus:outline-none focus:border-burgundy"
+                placeholder="Structured eco-leather silhouette with gold hardware..."
+                className="w-full p-3 rounded-xl bg-card border border-border text-left focus:outline-none focus:border-burgundy"
               />
             </div>
 
@@ -678,6 +716,18 @@ export default function AdminProductsPage() {
           </form>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteProduct)}
+        title="تأكيد حذف المنتج"
+        description={`هل أنت متأكد من حذف "${pendingDeleteProduct?.nameEn ?? ""}" نهائياً من المتجر ومن كلاوديناري؟`}
+        confirmLabel="حذف المنتج"
+        onCancel={() => setPendingDeleteProduct(null)}
+        onConfirm={() => {
+          if (pendingDeleteProduct) deleteProduct(pendingDeleteProduct.id);
+          setPendingDeleteProduct(null);
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Check, Search, Truck } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import type { EgyptRegion, ShippingConfig } from "@/types/store";
@@ -16,13 +16,15 @@ const REGIONS: EgyptRegion[] = [
 export default function AdminShippingPage() {
   const { shipping, updateShippingConfig } = useRivaStore();
   const [draft, setDraft] = useState<ShippingConfig>(shipping);
+  const [prevShippingRef, setPrevShippingRef] = useState<ShippingConfig>(shipping);
   const [search, setSearch] = useState("");
   const [bulkRegion, setBulkRegion] = useState<EgyptRegion>("القاهرة الكبرى");
   const [bulkFee, setBulkFee] = useState<number>(65);
 
-  useEffect(() => {
+  if (shipping !== prevShippingRef) {
+    setPrevShippingRef(shipping);
     setDraft(shipping);
-  }, [shipping]);
+  }
 
   const visibleGovs = draft.governorates.filter((g) =>
     g.nameAr.includes(search.trim())

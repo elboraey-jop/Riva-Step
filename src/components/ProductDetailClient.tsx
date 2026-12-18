@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { trackEvent } from "@/lib/analytics";
 import { ProductCard } from "@/components/ProductCard";
+import type { Product } from "@/types/store";
 
 const SHOE_SIZE_GUIDE = [
   { eu: 36, cm: "23.0 cm" },
@@ -26,7 +28,13 @@ const SHOE_SIZE_GUIDE = [
 
 type AccordionKey = "specs" | "details" | "delivery" | "care" | null;
 
-export function ProductDetailClient({ id }: { id: string }) {
+export function ProductDetailClient({
+  id,
+  initialProduct,
+}: {
+  id: string;
+  initialProduct?: Product;
+}) {
   const {
     products,
     shipping,
@@ -35,7 +43,17 @@ export function ProductDetailClient({ id }: { id: string }) {
     isWishlisted,
   } = useRivaStore();
 
-  const product = products.find((p) => p.id === id || p.slug === id);
+  const product =
+    products.find((p) => p.id === id || p.slug === id) ?? initialProduct;
+
+  useEffect(() => {
+    if (!product) return;
+    trackEvent("ViewContent", {
+      content_name: product.nameEn,
+      content_ids: [product.id],
+      value: product.price,
+    });
+  }, [product?.id, product?.nameEn, product?.price, product]);
 
   const [selectedSize, setSelectedSize] = useState<number>(
     product?.shoeSpecs?.sizes.find((s) => s.stock > 0)?.size ?? 38

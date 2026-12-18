@@ -1,11 +1,23 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, ShieldCheck, Truck } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ImagePlus,
+  Loader2,
+  ShieldCheck,
+  Tag,
+  Truck,
+  X,
+} from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { uploadReceiptToCloudinary } from "@/lib/cloudinary";
+import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
+import { trackEvent } from "@/lib/analytics";
 import type { PaymentMethod } from "@/types/store";
 
 export default function CheckoutPage() {
@@ -14,11 +26,16 @@ export default function CheckoutPage() {
     cart,
     subtotal,
     discountAmount,
+    promoCode,
+    promoApplied,
+    promoError,
+    applyPromo,
+    removePromo,
     shipping,
     settings,
     customer,
     calculateShipping,
-    placeOrder,
+    placeOrderAsync,
     showToast,
   } = useRivaStore();
 
@@ -34,7 +51,23 @@ export default function CheckoutPage() {
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentProofUrl, setPaymentProofUrl] = useState("");
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [promoInput, setPromoInput] = useState(promoCode);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
+  const initiatedRef = useRef(false);
+  useEffect(() => {
+    if (initiatedRef.current || cart.length === 0) return;
+    initiatedRef.current = true;
+    trackEvent("InitiateCheckout", {
+      value: Math.max(0, subtotal - discountAmount),
+      content_ids: cart.map((c) => c.productId),
+      num_items: cart.reduce((s, c) => s + c.qty, 0),
+    });
+  }, [cart, subtotal, discountAmount]);
 
   const afterDiscount = Math.max(0, subtotal - discountAmount);
   const shippingFee = calculateShipping(governorate, afterDiscount);
@@ -45,24 +78,89 @@ export default function CheckoutPage() {
     showToast(`Copied ${label}: ${val}`);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleReceiptUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingReceipt(true);
+    setError("");
+    try {
+      const url = await uploadReceiptToCloudinary(file);
+      setPaymentProofUrl(url);
+      showToast("Receipt uploaded successfully");
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Could not upload receipt image."
+      );
+    } finally {
+      setUploadingReceipt(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim() || !customerPhone.trim() || !city.trim() || !address.trim()) {
+    setError("");
+
+    const cleanPhone = normalizeEgyptPhone(customerPhone);
+    const cleanAlt = altPhone.trim() ? normalizeEgyptPhone(altPhone) : "";
+
+    if (
+      !customerName.trim() ||
+      !customerPhone.trim() ||
+      !city.trim() ||
+      !address.trim()
+    ) {
       setError("Please complete name, phone, area, and full delivery address.");
       return;
     }
-    const order = placeOrder({
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      altPhone: altPhone.trim() || undefined,
-      governorate,
-      city: city.trim(),
-      address: address.trim(),
-      notes: notes.trim() || undefined,
-      paymentMethod,
-      source: "website",
-    });
-    router.push(`/checkout/success?order=${order.id}`);
+
+    if (!isValidEgyptPhone(cleanPhone)) {
+      setError(
+        "Please enter a valid Egyptian mobile number (e.g. 010xxxxxxxx)."
+      );
+      return;
+    }
+
+    if (cleanAlt && !isValidEgyptPhone(cleanAlt)) {
+      setError(
+        "Alternate phone must be a valid Egyptian mobile number (e.g. 010xxxxxxxx)."
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const order = await placeOrderAsync({
+        customerName: customerName.trim(),
+        customerPhone: cleanPhone,
+        altPhone: cleanAlt || undefined,
+        governorate,
+        city: city.trim(),
+        address: address.trim(),
+        notes: notes.trim() || undefined,
+        paymentMethod,
+        paymentReference:
+          paymentMethod !== "cod" && paymentReference.trim()
+            ? paymentReference.trim()
+            : undefined,
+        paymentProofUrl:
+          paymentMethod !== "cod" && paymentProofUrl
+            ? paymentProofUrl
+            : undefined,
+        source: "website",
+      });
+      router.push(`/checkout/success?order=${order.id}`);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to complete your order right now. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (cart.length === 0) {
@@ -91,7 +189,7 @@ export default function CheckoutPage() {
       </div>
 
       <form
-        onSubmit={handleSubmit}
+        onSubmit={(e) => void handleSubmit(e)}
         className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
       >
         <div className="lg:col-span-7 space-y-6">
@@ -129,7 +227,7 @@ export default function CheckoutPage() {
                   required
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="01xxxxxxxxx"
+                  placeholder="010xxxxxxxx"
                   className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num focus:outline-none focus:border-burgundy"
                 />
               </div>
@@ -318,6 +416,76 @@ export default function CheckoutPage() {
                 </div>
               </label>
             )}
+
+            {/* Optional Transfer Verification Panel */}
+            {(paymentMethod === "instapay" || paymentMethod === "wallet") && (
+              <div className="mt-2 p-4 bg-cream border border-burgundy/25 space-y-3 text-xs">
+                <p className="font-semibold text-burgundy uppercase tracking-wider text-[11px]">
+                  Transfer Verification (Optional)
+                </p>
+                <p className="text-ink-muted leading-relaxed">
+                  Speed up confirmation by adding your transfer reference or
+                  attaching a screenshot of the receipt.
+                </p>
+                <div>
+                  <label className="font-medium text-ink block mb-1">
+                    Transaction Reference / Sender Number
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    placeholder="e.g. IPN-948201 or 010xxxxxxxx"
+                    className="w-full h-10 px-3 bg-card border border-border text-xs font-num focus:outline-none focus:border-burgundy"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-burgundy text-burgundy font-semibold cursor-pointer hover:bg-burgundy hover:text-cream transition">
+                    {uploadingReceipt ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {uploadingReceipt
+                        ? "Uploading..."
+                        : paymentProofUrl
+                          ? "Replace Receipt"
+                          : "Upload Receipt Screenshot"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingReceipt}
+                      onChange={(e) => void handleReceiptUpload(e)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  {paymentProofUrl && (
+                    <div className="flex items-center gap-2 bg-card border border-border p-1 pr-2">
+                      <img
+                        src={paymentProofUrl}
+                        alt="Receipt preview"
+                        className="w-9 h-9 object-cover bg-studio"
+                      />
+                      <span className="text-[11px] text-emerald-700 font-medium">
+                        Attached
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentProofUrl("")}
+                        aria-label="Remove receipt"
+                        className="text-ink-muted hover:text-red-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -354,6 +522,48 @@ export default function CheckoutPage() {
             ))}
           </div>
 
+          {/* Promo Code */}
+          <div className="pt-1 space-y-1.5">
+            {promoApplied ? (
+              <div className="flex items-center justify-between px-3 py-2 bg-emerald-50 border border-emerald-200 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-emerald-800 font-semibold font-num">
+                  <Tag className="w-3.5 h-3.5" />
+                  {promoCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removePromo();
+                    setPromoInput("");
+                  }}
+                  className="text-[11px] text-emerald-800 hover:underline font-medium"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value)}
+                  placeholder="Promo code (e.g. RIVA10)"
+                  className="flex-1 h-10 px-3 bg-cream border border-border text-xs font-num uppercase focus:outline-none focus:border-burgundy"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyPromo(promoInput)}
+                  className="px-4 h-10 border border-burgundy text-burgundy text-xs font-semibold uppercase tracking-wider hover:bg-burgundy hover:text-cream transition"
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+            {promoError && (
+              <p className="text-[11px] text-red-700">{promoError}</p>
+            )}
+          </div>
+
           <div className="space-y-2 text-xs pt-2">
             <div className="flex justify-between text-ink-muted">
               <span>Subtotal</span>
@@ -381,10 +591,15 @@ export default function CheckoutPage() {
 
           <button
             type="submit"
-            className="w-full h-12 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep transition"
+            disabled={submitting || uploadingReceipt}
+            className="w-full h-12 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep disabled:opacity-60 transition"
           >
-            <Check className="w-4 h-4" />
-            <span>Place Order</span>
+            {submitting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+            <span>{submitting ? "Placing Order..." : "Place Order"}</span>
           </button>
 
           <div className="flex items-center justify-center gap-4 text-[11px] text-ink-muted pt-1">

@@ -62,24 +62,26 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
-      try {
-        const raw = window.sessionStorage.getItem(PREVIEW_SESSION_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as AdminUser;
-          if (parsed?.email) setUser(parsed);
+      const timer = setTimeout(() => {
+        try {
+          const raw = window.sessionStorage.getItem(PREVIEW_SESSION_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as AdminUser;
+            if (parsed?.email) setUser(parsed);
+          }
+        } catch {
+          // ignore
+        } finally {
+          setLoading(false);
         }
-      } catch {
-        // ignore
-      } finally {
-        setLoading(false);
-      }
-      return;
+      }, 0);
+      return () => clearTimeout(timer);
     }
 
     const auth = getFirebaseAuth();
     if (!auth) {
-      setLoading(false);
-      return;
+      const timer = setTimeout(() => setLoading(false), 0);
+      return () => clearTimeout(timer);
     }
 
     const unsub = onAuthStateChanged(auth, (fbUser) => {
