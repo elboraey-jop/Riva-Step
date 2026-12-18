@@ -1,0 +1,318 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model & Auth Model
+    // ===============================================================
+    //
+    // Auth Model:
+    //   - Store admins are provisioned manually by the store owner in the
+    //     Firebase Authentication console (self-service signup disabled).
+    //   - Therefore, `request.auth != null` identifies an authorized admin.
+    //
+    // Collection: products/{productId}
+    //   - id: string (required, immutable, == productId, 1..128 chars)
+    //   - slug: string (required, 1..150 chars)
+    //   - sku: string (required, 1..64 chars)
+    //   - department: string (required, 'bags' | 'shoes')
+    //   - nameAr, nameEn: string (required, 1..200 chars)
+    //   - brand: string (required, 1..120 chars)
+    //   - price: number (required, 0..1000000)
+    //   - compareAtPrice: number (optional, 0..1000000)
+    //   - images: list (required, 0..20 items)
+    //   - cutoutImage: string (optional, 0..300000 chars)
+    //   - hookAnchorX: number (optional, 0..100)
+    //   - badge: string (optional, 'جديد' | 'الأكثر مبيعاً' | 'كمية محدودة' | 'خصم' | '')
+    //   - descriptionAr: string (required, 0..5000 chars)
+    //   - highlightsAr: list (required, 0..20 items)
+    //   - active: bool (required)
+    //   - stock: number (required, 0..100000)
+    //   - shopOrder: number (required, 0..100000)
+    //   - createdAt: string | timestamp (required, immutable once set)
+    //   - updatedAt: string | timestamp (optional)
+    //   - bagSpecs: map (optional, keys: dimensions, strapType, material, capacityNote)
+    //   - shoeSpecs: map (optional, keys: sizes, soleType, material)
+    //
+    // Collection: config/{docId} (docId in ['shipping', 'settings', 'merchandising'])
+    //   - shipping: ShippingConfig
+    //   - settings: SiteSettings
+    //   - merchandising: HomeMerchandising
+    //
+    // Collection: orders/{orderId}
+    //   - id: string (required, immutable, == orderId, 1..64 chars)
+    //   - customerName: string (required, 2..120 chars)
+    //   - customerPhone: string (required, 8..20 chars)
+    //   - governorate: string (required, 2..80 chars)
+    //   - items: list (required, 1..50 items)
+    //   - total: number (required, 0..10000000)
+    //   - status: string (required, public create locked to 'new')
+    //   - paymentMethod: string (required, 'cod' | 'instapay' | 'wallet')
+    //   - createdAt, updatedAt, source, altPhone, city, address, notes,
+    //     depositPaid, subtotal, discountAmount, shippingFee, promoCode (optional/validated)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated();
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (flattened to stay well under Firestore's ~20
+    // function-call evaluation budget per request)
+    // ===============================================================
+
+    function isValidProduct(data, productId) {
+      return data.keys().hasOnly([
+               'id', 'slug', 'sku', 'department', 'nameAr', 'nameEn', 'brand',
+               'price', 'compareAtPrice', 'images', 'cutoutImage', 'hookAnchorX',
+               'badge', 'descriptionAr', 'highlightsAr', 'active', 'stock',
+               'shopOrder', 'createdAt', 'updatedAt', 'bagSpecs', 'shoeSpecs'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'department', 'nameAr', 'nameEn', 'brand', 'price',
+               'images', 'descriptionAr', 'highlightsAr', 'active', 'stock',
+               'shopOrder', 'createdAt'
+             ]) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.id == productId &&
+             (!('slug' in data) || data.slug == null || (data.slug is string && data.slug.size() <= 150)) &&
+             (!('sku' in data) || data.sku == null || (data.sku is string && data.sku.size() <= 64)) &&
+             data.department in ['bags', 'shoes'] &&
+             data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 200 &&
+             data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 200 &&
+             data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 120 &&
+             data.price is number && data.price >= 0 && data.price <= 1000000 &&
+             (!('compareAtPrice' in data) || data.compareAtPrice == null ||
+              (data.compareAtPrice is number && data.compareAtPrice >= 0 && data.compareAtPrice <= 1000000)) &&
+             data.images is list && data.images.size() <= 20 &&
+             (!('cutoutImage' in data) || data.cutoutImage == null ||
+              (data.cutoutImage is string && data.cutoutImage.size() <= 300000)) &&
+             (!('hookAnchorX' in data) || data.hookAnchorX == null ||
+              (data.hookAnchorX is number && data.hookAnchorX >= 0 && data.hookAnchorX <= 100)) &&
+             (!('badge' in data) || data.badge == null ||
+              (data.badge is string && data.badge in ['جديد', 'الأكثر مبيعاً', 'كمية محدودة', 'خصم', ''])) &&
+             data.descriptionAr is string && data.descriptionAr.size() <= 5000 &&
+             data.highlightsAr is list && data.highlightsAr.size() <= 20 &&
+             data.active is bool &&
+             data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
+             data.shopOrder is number && data.shopOrder >= 0 && data.shopOrder <= 100000 &&
+             ((data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
+              data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp) &&
+             (!('bagSpecs' in data) || data.bagSpecs == null ||
+              (data.bagSpecs is map &&
+               data.bagSpecs.keys().hasOnly(['dimensions', 'strapType', 'material', 'capacityNote']))) &&
+             (!('shoeSpecs' in data) || data.shoeSpecs == null ||
+              (data.shoeSpecs is map &&
+               data.shoeSpecs.keys().hasOnly(['sizes', 'soleType', 'material']) &&
+               (!('sizes' in data.shoeSpecs) ||
+                (data.shoeSpecs.sizes is list && data.shoeSpecs.sizes.size() <= 30))));
+    }
+
+    function isValidShippingConfig(data) {
+      return data.keys().hasOnly([
+               'freeShippingEnabled', 'freeShippingThreshold', 'defaultFee',
+               'estimatedDaysText', 'governorates', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'freeShippingEnabled', 'freeShippingThreshold', 'defaultFee',
+               'estimatedDaysText', 'governorates'
+             ]) &&
+             data.freeShippingEnabled is bool &&
+             data.freeShippingThreshold is number && data.freeShippingThreshold >= 0 && data.freeShippingThreshold <= 1000000 &&
+             data.defaultFee is number && data.defaultFee >= 0 && data.defaultFee <= 100000 &&
+             data.estimatedDaysText is string && data.estimatedDaysText.size() <= 500 &&
+             data.governorates is list && data.governorates.size() <= 50 &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp);
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasOnly([
+               'brandName', 'taglineEn', 'announcementText', 'promoCode',
+               'promoDiscountPercent', 'promoActive', 'codEnabled',
+               'instapayEnabled', 'instapayAccount', 'instapayName',
+               'walletEnabled', 'walletProvider', 'walletNumber', 'depositNote',
+               'phone', 'whatsapp', 'instagram', 'tiktok', 'facebook', 'email',
+               'workingHours', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'brandName', 'taglineEn', 'announcementText', 'promoCode',
+               'promoDiscountPercent', 'promoActive', 'codEnabled',
+               'instapayEnabled', 'walletEnabled'
+             ]) &&
+             data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 120 &&
+             data.taglineEn is string && data.taglineEn.size() <= 200 &&
+             data.announcementText is string && data.announcementText.size() <= 500 &&
+             data.promoCode is string && data.promoCode.size() <= 40 &&
+             data.promoDiscountPercent is number && data.promoDiscountPercent >= 0 && data.promoDiscountPercent <= 100 &&
+             data.promoActive is bool &&
+             data.codEnabled is bool &&
+             data.instapayEnabled is bool &&
+             (!('instapayAccount' in data) || data.instapayAccount == null || (data.instapayAccount is string && data.instapayAccount.size() <= 120)) &&
+             (!('instapayName' in data) || data.instapayName == null || (data.instapayName is string && data.instapayName.size() <= 120)) &&
+             data.walletEnabled is bool &&
+             (!('walletProvider' in data) || data.walletProvider == null || (data.walletProvider is string && data.walletProvider.size() <= 120)) &&
+             (!('walletNumber' in data) || data.walletNumber == null || (data.walletNumber is string && data.walletNumber.size() <= 40)) &&
+             (!('depositNote' in data) || data.depositNote == null || (data.depositNote is string && data.depositNote.size() <= 1000)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('whatsapp' in data) || data.whatsapp == null || (data.whatsapp is string && data.whatsapp.size() <= 30)) &&
+             (!('instagram' in data) || data.instagram == null || (data.instagram is string && data.instagram.size() <= 300)) &&
+             (!('tiktok' in data) || data.tiktok == null || (data.tiktok is string && data.tiktok.size() <= 300)) &&
+             (!('facebook' in data) || data.facebook == null || (data.facebook is string && data.facebook.size() <= 300)) &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160)) &&
+             (!('workingHours' in data) || data.workingHours == null || (data.workingHours is string && data.workingHours.size() <= 300)) &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp);
+    }
+
+    function isValidMerchandising(data) {
+      return data.keys().hasOnly([
+               'heroRailProductIds', 'shoesStageProductIds', 'bestSellerIds',
+               'newArrivalIds', 'editorsPickIds', 'updatedAt'
+             ]) &&
+             data.keys().hasAll([
+               'heroRailProductIds', 'shoesStageProductIds', 'bestSellerIds',
+               'newArrivalIds', 'editorsPickIds'
+             ]) &&
+             data.heroRailProductIds is list && data.heroRailProductIds.size() <= 50 &&
+             data.shoesStageProductIds is list && data.shoesStageProductIds.size() <= 50 &&
+             data.bestSellerIds is list && data.bestSellerIds.size() <= 50 &&
+             data.newArrivalIds is list && data.newArrivalIds.size() <= 50 &&
+             data.editorsPickIds is list && data.editorsPickIds.size() <= 50 &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp);
+    }
+
+    function isValidConfigDoc(docId, data) {
+      return (docId == 'shipping' && isValidShippingConfig(data)) ||
+             (docId == 'settings' && isValidSiteSettings(data)) ||
+             (docId == 'merchandising' && isValidMerchandising(data));
+    }
+
+    function isValidOrderItem(item) {
+      return item is map &&
+             item.keys().hasOnly([
+               'productId', 'department', 'nameAr', 'nameEn',
+               'image', 'variantLabel', 'qty', 'price'
+             ]) &&
+             (!('qty' in item) || (item.qty is number && item.qty > 0 && item.qty <= 100)) &&
+             (!('price' in item) || (item.price is number && item.price >= 0 && item.price <= 1000000));
+    }
+
+    function isValidOrderBase(data, orderId) {
+      return data.keys().hasOnly([
+               'id', 'createdAt', 'updatedAt', 'status', 'source',
+               'customerName', 'customerPhone', 'altPhone', 'governorate',
+               'city', 'address', 'notes', 'paymentMethod', 'depositPaid',
+               'items', 'subtotal', 'discountAmount', 'shippingFee',
+               'total', 'promoCode'
+             ]) &&
+             data.keys().hasAll([
+               'id', 'customerName', 'customerPhone', 'governorate',
+               'items', 'total', 'status', 'paymentMethod'
+             ]) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 64 &&
+             data.id == orderId &&
+             data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+             data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 20 &&
+             data.governorate is string && data.governorate.size() >= 2 && data.governorate.size() <= 80 &&
+             data.items is list && data.items.size() > 0 && data.items.size() <= 50 &&
+             isValidOrderItem(data.items[0]) &&
+             data.total is number && data.total >= 0 && data.total <= 10000000 &&
+             data.paymentMethod in ['cod', 'instapay', 'wallet'] &&
+             (!('createdAt' in data) || data.createdAt == null ||
+              (data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64) ||
+              data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt == null ||
+              (data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64) ||
+              data.updatedAt is timestamp) &&
+             (!('source' in data) || data.source == null ||
+              (data.source is string && data.source in ['website', 'whatsapp', 'instagram', 'tiktok', 'phone'])) &&
+             (!('altPhone' in data) || data.altPhone == null || (data.altPhone is string && data.altPhone.size() <= 20)) &&
+             (!('city' in data) || data.city == null || (data.city is string && data.city.size() <= 100)) &&
+             (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 500)) &&
+             (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000)) &&
+             (!('promoCode' in data) || data.promoCode == null || (data.promoCode is string && data.promoCode.size() <= 40)) &&
+             (!('depositPaid' in data) || data.depositPaid == null ||
+              (data.depositPaid is number && data.depositPaid >= 0 && data.depositPaid <= 10000000)) &&
+             (!('subtotal' in data) || data.subtotal == null ||
+              (data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 10000000)) &&
+             (!('discountAmount' in data) || data.discountAmount == null ||
+              (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000)) &&
+             (!('shippingFee' in data) || data.shippingFee == null ||
+              (data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 100000));
+    }
+
+    function isValidAdminOrder(data, orderId) {
+      return isValidOrderBase(data, orderId) &&
+             data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'];
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public storefront catalog; only authenticated admins may create, update, or delete
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProduct(request.resource.data, productId);
+      allow update: if isAdmin() &&
+                       isValidProduct(request.resource.data, productId) &&
+                       areImmutableFieldsUnchanged(['id']) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Public storefront configuration (shipping, settings, merchandising); admin-only writes
+    match /config/{docId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidConfigDoc(docId, request.resource.data);
+      allow delete: if isAdmin() && docId in ['shipping', 'settings', 'merchandising'];
+    }
+
+    // Orders:
+    // - Public single-document get by exact order code (e.g. RV-1001) for /track
+    // - Public list is denied to prevent exposing other customers' orders/PII
+    // - Public create allowed only with status == 'new' and valid schema
+    // - Authenticated admins have full read (get + list), create, update, and delete
+    match /orders/{orderId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isValidOrderBase(request.resource.data, orderId) &&
+                       (
+                         request.resource.data.status == 'new' ||
+                         (isAdmin() && request.resource.data.status in ['confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'])
+                       );
+      allow update: if isAdmin() &&
+                       isValidAdminOrder(request.resource.data, orderId) &&
+                       areImmutableFieldsUnchanged(['id']) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

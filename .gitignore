@@ -1,0 +1,48 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Testing
+/coverage
+
+# Next.js
+/.next/
+/out/
+
+# Production
+/build
+
+# Vercel & Firebase local caches/logs
+.vercel
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Debug & Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Environment Variables (keep template, never commit secrets)
+.env
+.env.*
+!.env.local.example
+
+# TypeScript & Next
+*.tsbuildinfo
+next-env.d.ts
+
+# Certificates & Keys
+*.pem
+
+# OS
+.DS_Store
+Thumbs.db
