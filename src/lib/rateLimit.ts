@@ -70,7 +70,8 @@ export async function verifyTurnstileToken(
   ip?: string
 ): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
-  if (!secret) return true; // optional unless enabled in env
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  if (!secret || !siteKey) return true; // optional unless both client & server keys are configured
   if (!token) return false;
   try {
     const body = new URLSearchParams({

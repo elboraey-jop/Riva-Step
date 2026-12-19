@@ -2,9 +2,23 @@
 
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight } from "lucide-react";
+import { useRivaStore } from "@/context/RivaStoreContext";
 
 export function DepartmentPortal() {
+  const { products } = useRivaStore();
+
+  const featuredBag =
+    products.find((p) => p.active && p.department === "bags" && p.cutoutImage) ??
+    products.find((p) => p.active && p.department === "bags");
+  const featuredShoe =
+    products.find((p) => p.active && p.department === "shoes" && p.cutoutImage) ??
+    products.find((p) => p.active && p.department === "shoes");
+
+  const bagImg = featuredBag ? featuredBag.cutoutImage || featuredBag.images[0] : "";
+  const shoeImg = featuredShoe ? featuredShoe.cutoutImage || featuredShoe.images[0] : "";
+
   return (
     <section className="w-full max-w-7xl mx-auto px-4 sm:px-8 py-10 sm:py-16">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-7">
@@ -29,14 +43,20 @@ export function DepartmentPortal() {
             </span>
           </div>
 
-          <div className="w-36 h-44 sm:w-44 sm:h-52 flex items-center justify-center shrink-0">
-            <img
-              src="/images/bags/cutouts/bag-burgundy-crescent.webp"
-              alt="Riva Step Handbags"
-              decoding="async"
-              className="max-h-full w-auto object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.35)] group-hover:scale-105 transition-transform duration-300"
-            />
-          </div>
+          {bagImg && (
+            <div className="relative w-36 h-44 sm:w-44 sm:h-52 flex items-center justify-center shrink-0">
+              <Image
+                src={bagImg}
+                alt={featuredBag?.nameEn || "Riva Step Handbags"}
+                fill
+                sizes="(max-width: 640px) 144px, 176px"
+                unoptimized={
+                  !bagImg.startsWith("/") && !bagImg.includes("res.cloudinary.com")
+                }
+                className="object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.35)] group-hover:scale-105 transition-transform duration-300"
+              />
+            </div>
+          )}
         </Link>
 
         {/* Footwear Diptych */}
@@ -60,14 +80,20 @@ export function DepartmentPortal() {
             </span>
           </div>
 
-          <div className="w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center shrink-0">
-            <img
-              src="/images/shoes/cutouts/nb-530-blush.webp"
-              alt="Riva Step Footwear"
-              decoding="async"
-              className="max-h-full w-auto object-contain drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] group-hover:scale-105 transition-transform duration-300"
-            />
-          </div>
+          {shoeImg && (
+            <div className="relative w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center shrink-0">
+              <Image
+                src={shoeImg}
+                alt={featuredShoe?.nameEn || "Riva Step Footwear"}
+                fill
+                sizes="(max-width: 640px) 160px, 192px"
+                unoptimized={
+                  !shoeImg.startsWith("/") && !shoeImg.includes("res.cloudinary.com")
+                }
+                className="object-contain drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] group-hover:scale-105 transition-transform duration-300"
+              />
+            </div>
+          )}
         </Link>
       </div>
     </section>

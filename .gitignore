@@ -39,6 +39,14 @@ yarn-error.log*
 # TypeScript & Next
 *.tsbuildinfo
 next-env.d.ts
+.turbo/
+.eslintcache
+.cache/
+
+# Editor / OS extras
+.idea/
+.vscode/*
+!.vscode/extensions.json
 
 # Certificates & Keys
 *.pem

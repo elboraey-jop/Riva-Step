@@ -2,8 +2,8 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 
@@ -125,14 +125,19 @@ export function HeroBagRail() {
                     }}
                     className="w-full h-[290px] flex items-start justify-center -mt-1"
                   >
-                    <img
+                    <Image
                       src={bag.cutoutImage || bag.images[0]}
                       alt={bag.nameEn}
-                      loading="eager"
-                      decoding="sync"
-                      fetchPriority="high"
+                      width={320}
+                      height={320}
+                      priority={idx < 4}
+                      loading={idx < 4 ? "eager" : "lazy"}
+                      unoptimized={
+                        !(bag.cutoutImage || bag.images[0]).startsWith("/") &&
+                        !(bag.cutoutImage || bag.images[0]).includes("res.cloudinary.com")
+                      }
                       draggable={false}
-                      className={`max-h-[278px] w-auto object-contain select-none transition-[filter] duration-200 ${
+                      className={`h-[278px] max-h-[278px] w-auto object-contain select-none transition-[filter] duration-200 ${
                         isActive
                           ? "drop-shadow-[0_22px_22px_rgba(74,8,23,0.16)]"
                           : "drop-shadow-[0_10px_12px_rgba(34,17,21,0.08)]"
@@ -267,14 +272,19 @@ export function HeroBagRail() {
                     </div>
                   </div>
 
-                  <img
+                  <Image
                     src={bag.cutoutImage || bag.images[0]}
                     alt={bag.nameEn}
-                    loading="eager"
-                    decoding="sync"
-                    fetchPriority="high"
+                    width={280}
+                    height={280}
+                    priority={idx < 4}
+                    loading={idx < 4 ? "eager" : "lazy"}
+                    unoptimized={
+                      !(bag.cutoutImage || bag.images[0]).startsWith("/") &&
+                      !(bag.cutoutImage || bag.images[0]).includes("res.cloudinary.com")
+                    }
                     draggable={false}
-                    className={`max-h-[235px] sm:max-h-[270px] w-auto object-contain -mt-1 ${
+                    className={`h-[235px] sm:h-[270px] max-h-[235px] sm:max-h-[270px] w-auto object-contain -mt-1 ${
                       isActive
                         ? "drop-shadow-[0_20px_22px_rgba(74,8,23,0.16)]"
                         : ""
@@ -283,24 +293,6 @@ export function HeroBagRail() {
                 </motion.div>
               );
             })}
-
-            {/* Subtle Left/Right Arrows */}
-            <button
-              type="button"
-              onClick={stepPrev}
-              aria-label="Previous"
-              className="absolute left-1 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={stepNext}
-              aria-label="Next"
-              className="absolute right-1 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-cream/85 border border-border flex items-center justify-center text-ink-muted hover:text-burgundy"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
           </div>
         </div>
 

@@ -2,10 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Search, X } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { getProductHref } from "@/lib/slug";
 
 export function QuickSearchModal() {
   const { searchOpen, setSearchOpen, products } = useRivaStore();
@@ -96,16 +98,22 @@ export function QuickSearchModal() {
                 results.map((item) => (
                   <Link
                     key={item.id}
-                    href={`/shop/${item.id}`}
+                    href={getProductHref(item)}
                     onClick={() => setSearchOpen(false)}
                     className="flex items-center justify-between gap-3 p-3.5 hover:bg-card transition group"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-12 h-14 bg-studio overflow-hidden shrink-0">
-                        <img
+                      <div className="relative w-12 h-14 bg-studio overflow-hidden shrink-0">
+                        <Image
                           src={item.images[0]}
                           alt={item.nameEn}
-                          className="w-full h-full object-cover"
+                          fill
+                          sizes="48px"
+                          unoptimized={
+                            !item.images[0].startsWith("/") &&
+                            !item.images[0].includes("res.cloudinary.com")
+                          }
+                          className="object-cover"
                         />
                       </div>
                       <div className="min-w-0">

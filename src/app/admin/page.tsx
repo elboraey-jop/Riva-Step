@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   AlertTriangle,
   ArrowUpLeft,
@@ -13,7 +14,31 @@ import {
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP, ORDER_STATUS_META } from "@/data/seed";
+import {
+  AdminSelect,
+  type AdminSelectOption,
+} from "@/components/admin/AdminSelect";
 import type { OrderStatus } from "@/types/store";
+
+const STATUS_DOT_MAP: Record<OrderStatus, string> = {
+  new: "bg-amber-500",
+  confirmed: "bg-blue-500",
+  preparing: "bg-purple-500",
+  shipping: "bg-burgundy",
+  delivered: "bg-emerald-500",
+  cancelled: "bg-stone-500",
+};
+
+const ORDER_STATUS_OPTIONS: AdminSelectOption<OrderStatus>[] = (
+  Object.entries(ORDER_STATUS_META) as Array<
+    [OrderStatus, { labelAr: string; badgeClass: string }]
+  >
+).map(([key, meta]) => ({
+  value: key,
+  label: meta.labelAr,
+  dotClass: STATUS_DOT_MAP[key],
+  badgeClass: meta.badgeClass,
+}));
 
 export default function AdminDashboardPage() {
   const { orders, products, updateOrderStatus } = useRivaStore();
@@ -22,6 +47,7 @@ export default function AdminDashboardPage() {
     const validOrders = orders.filter((o) => o.status !== "cancelled");
     const totalRevenue = validOrders.reduce((s, o) => s + o.total, 0);
     const newCount = orders.filter((o) => o.status === "new").length;
+    const deliveredCount = orders.filter((o) => o.status === "delivered").length;
     const avgOrder = validOrders.length
       ? Math.round(totalRevenue / validOrders.length)
       : 0;
@@ -66,8 +92,9 @@ export default function AdminDashboardPage() {
 
     return {
       totalRevenue,
-      totalOrders: orders.length,
+      totalOrders: validOrders.length,
       newCount,
+      deliveredCount,
       avgOrder,
       bagsRevenue,
       shoesRevenue,
@@ -125,9 +152,6 @@ export default function AdminDashboardPage() {
           >
             {formatEGP(stats.totalRevenue)}
           </p>
-          <p className="text-[11px] text-ink-muted mt-1">
-            بدون الأوردرات الملغاة
-          </p>
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl bg-card border border-border">
@@ -142,7 +166,7 @@ export default function AdminDashboardPage() {
             {stats.totalOrders}
           </p>
           <p className="text-[11px] text-burgundy font-medium mt-1 font-num">
-            {stats.newCount} أوردر جديد
+            {stats.deliveredCount} أوردر وصل
           </p>
         </div>
 
@@ -309,21 +333,13 @@ export default function AdminDashboardPage() {
                   </p>
                 </div>
 
-                <select
+                <AdminSelect
+                  variant="pill"
+                  ariaLabel="تغيير حالة الأوردر"
                   value={o.status}
-                  onChange={(e) =>
-                    updateOrderStatus(o.id, e.target.value as OrderStatus)
-                  }
-                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border focus:outline-none ${
-                    ORDER_STATUS_META[o.status].badgeClass
-                  }`}
-                >
-                  {Object.entries(ORDER_STATUS_META).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.labelAr}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextStatus) => updateOrderStatus(o.id, nextStatus)}
+                  options={ORDER_STATUS_OPTIONS}
+                />
               </div>
             ))}
           </div>
@@ -355,9 +371,15 @@ export default function AdminDashboardPage() {
                   className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <img
+                    <Image
                       src={p.images[0]}
                       alt={p.nameAr || p.nameEn}
+                      width={36}
+                      height={40}
+                      unoptimized={
+                        !p.images[0].startsWith("/") &&
+                        !p.images[0].includes("res.cloudinary.com")
+                      }
                       className="w-9 h-10 rounded-lg object-cover bg-studio shrink-0"
                     />
                     <div className="min-w-0">

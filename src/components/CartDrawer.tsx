@@ -2,14 +2,17 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Minus, Plus, ShoppingBag, Tag, Trash2, X } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { getProductHref } from "@/lib/slug";
 
 export function CartDrawer() {
   const {
+    products,
     cart,
     cartCount,
     subtotal,
@@ -132,14 +135,24 @@ export function CartDrawer() {
                     className="flex gap-3.5 pb-4 border-b border-border/70"
                   >
                     <Link
-                      href={`/shop/${item.productId}`}
+                      href={getProductHref(
+                        products.find((p) => p.id === item.productId) ?? {
+                          id: item.productId,
+                        }
+                      )}
                       onClick={() => setCartOpen(false)}
-                      className="w-20 h-24 bg-studio overflow-hidden shrink-0"
+                      className="relative w-20 h-24 bg-studio overflow-hidden shrink-0"
                     >
-                      <img
+                      <Image
                         src={item.image}
                         alt={item.nameEn}
-                        className="w-full h-full object-cover"
+                        fill
+                        sizes="80px"
+                        unoptimized={
+                          !item.image.startsWith("/") &&
+                          !item.image.includes("res.cloudinary.com")
+                        }
+                        className="object-cover"
                       />
                     </Link>
 
@@ -147,7 +160,11 @@ export function CartDrawer() {
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <Link
-                            href={`/shop/${item.productId}`}
+                            href={getProductHref(
+                              products.find((p) => p.id === item.productId) ?? {
+                                id: item.productId,
+                              }
+                            )}
                             onClick={() => setCartOpen(false)}
                             className="text-xs sm:text-sm font-medium text-ink line-clamp-1 hover:text-burgundy"
                           >

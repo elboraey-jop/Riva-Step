@@ -1,4 +1,5 @@
-import { SEED_PRODUCTS, SEED_SETTINGS, SEED_SHIPPING } from "@/data/seed";
+import { SEED_SETTINGS, SEED_SHIPPING } from "@/data/seed";
+import { decodeSlugParam } from "@/lib/slug";
 import type {
   Coupon,
   Product,
@@ -45,30 +46,39 @@ function decodeFsDoc<T>(doc: { fields?: Record<string, FsValue> }): T {
 
 export async function getServerProducts(): Promise<Product[]> {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-  if (!projectId) return SEED_PRODUCTS;
+  if (!projectId) return [];
 
   try {
     const res = await fetch(
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/products?pageSize=200`,
       { next: { revalidate: 60 } }
     );
-    if (!res.ok) return SEED_PRODUCTS;
+    if (!res.ok) return [];
     const json = (await res.json()) as {
       documents?: Array<{ fields?: Record<string, FsValue> }>;
     };
-    if (!json.documents?.length) return SEED_PRODUCTS;
+    if (!json.documents?.length) return [];
     return json.documents
       .map((d) => decodeFsDoc<Product>(d))
       .filter((p) => Boolean(p?.id))
       .sort((a, b) => (a.shopOrder ?? 999) - (b.shopOrder ?? 999));
   } catch {
-    return SEED_PRODUCTS;
+    return [];
   }
 }
 
 export async function getServerProductById(id: string): Promise<Product | null> {
   const products = await getServerProducts();
-  return products.find((p) => p.id === id || p.slug === id) ?? null;
+  const decoded = decodeSlugParam(id);
+  const lower = decoded.toLowerCase();
+  return (
+    products.find(
+      (p) =>
+        p.slug?.toLowerCase() === lower ||
+        p.id === decoded ||
+        p.id.toLowerCase() === lower
+    ) ?? null
+  );
 }
 
 export async function getServerSettings(): Promise<SiteSettings> {

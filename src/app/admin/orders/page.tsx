@@ -2,22 +2,43 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
-  Download,
   ExternalLink,
-  Eye,
   MessageCircle,
   Plus,
   Printer,
   Search,
-  Trash2,
   X,
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP, ORDER_STATUS_META } from "@/data/seed";
 import type { Order, OrderSource, OrderStatus } from "@/types/store";
 import { WaybillPrintModal } from "@/components/admin/WaybillPrintModal";
-import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+import {
+  AdminSelect,
+  type AdminSelectOption,
+} from "@/components/admin/AdminSelect";
+
+const STATUS_DOT_MAP: Record<OrderStatus, string> = {
+  new: "bg-amber-500",
+  confirmed: "bg-blue-500",
+  preparing: "bg-purple-500",
+  shipping: "bg-burgundy",
+  delivered: "bg-emerald-500",
+  cancelled: "bg-stone-500",
+};
+
+const ORDER_STATUS_OPTIONS: AdminSelectOption<OrderStatus>[] = (
+  Object.entries(ORDER_STATUS_META) as Array<
+    [OrderStatus, { labelAr: string; badgeClass: string }]
+  >
+).map(([key, meta]) => ({
+  value: key,
+  label: meta.labelAr,
+  dotClass: STATUS_DOT_MAP[key],
+  badgeClass: meta.badgeClass,
+}));
 
 const SOURCE_LABELS: Record<OrderSource, string> = {
   website: "الموقع",
@@ -33,26 +54,18 @@ const PAYMENT_LABELS = {
   wallet: "محفظة إلكترونية",
 };
 
-function csvCell(value: string | number | undefined): string {
-  const s = String(value ?? "").replace(/\r?\n/g, " ");
-  return `"${s.replace(/"/g, '""')}"`;
-}
-
 export default function AdminOrdersPage() {
   const {
     orders,
     ordersLimit,
     loadMoreOrders,
     updateOrderStatus,
-    deleteOrder,
-    showToast,
   } = useRivaStore();
 
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -67,72 +80,6 @@ export default function AdminOrdersPage() {
       );
     });
   }, [orders, query, statusFilter]);
-
-  const handleExportCsv = () => {
-    if (filtered.length === 0) {
-      showToast("لا توجد أوردرات للتصدير");
-      return;
-    }
-    const headers = [
-      "Order ID",
-      "Date",
-      "Customer",
-      "Phone",
-      "Alt Phone",
-      "Governorate",
-      "City",
-      "Address",
-      "Items",
-      "Payment Method",
-      "Payment Reference",
-      "Total EGP",
-      "Deposit EGP",
-      "Remaining COD EGP",
-      "Status",
-      "Source",
-      "Notes",
-    ];
-    const rows = filtered.map((o) => {
-      const itemsText = o.items
-        .map(
-          (it) =>
-            `${it.nameEn}${it.variantLabel ? ` (${it.variantLabel})` : ""} x${it.qty}`
-        )
-        .join(" | ");
-      const remaining = Math.max(0, o.total - (o.depositPaid || 0));
-      return [
-        o.id,
-        o.createdAt.slice(0, 10),
-        o.customerName,
-        o.customerPhone,
-        o.altPhone || "",
-        o.governorate,
-        o.city,
-        o.address,
-        itemsText,
-        PAYMENT_LABELS[o.paymentMethod],
-        o.paymentReference || "",
-        o.total,
-        o.depositPaid || 0,
-        remaining,
-        ORDER_STATUS_META[o.status].labelAr,
-        SOURCE_LABELS[o.source],
-        o.notes || "",
-      ]
-        .map(csvCell)
-        .join(",");
-    });
-
-    const csv = `\uFEFF${headers.map(csvCell).join(",")}\n${rows.join("\n")}`;
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `riva-step-orders-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("تم تصدير ملف CSV للشحن");
-  };
 
   const statusTabs: { key: string; label: string; count: number }[] = [
     { key: "all", label: "الكل", count: orders.length },
@@ -155,15 +102,6 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="h-9 px-4 rounded-full border border-border bg-card text-ink text-xs font-semibold inline-flex items-center gap-1.5 hover:border-burgundy hover:text-burgundy transition"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>تصدير CSV للشحن</span>
-          </button>
-
           <Link
             href="/admin/orders/new"
             className="h-9 px-4 rounded-full bg-burgundy text-cream text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-burgundy-deep transition"
@@ -227,9 +165,18 @@ export default function AdminOrdersPage() {
           </thead>
           <tbody className="divide-y divide-border/70">
             {filtered.map((o) => (
-              <tr key={o.id} className="hover:bg-cream/40 transition">
+              <tr
+                key={o.id}
+                onClick={() => setSelectedOrder(o)}
+                className="hover:bg-cream/40 transition cursor-pointer group"
+              >
                 <td className="py-3 px-4 font-num font-bold text-burgundy">
-                  <span dir="ltr">{o.id}</span>
+                  <span
+                    dir="ltr"
+                    className="group-hover:underline group-hover:text-burgundy-deep transition"
+                  >
+                    {o.id}
+                  </span>
                 </td>
                 <td className="py-3 px-4">
                   <p className="font-semibold text-ink">{o.customerName}</p>
@@ -253,48 +200,31 @@ export default function AdminOrdersPage() {
                     {formatEGP(o.total)}
                   </span>
                 </td>
-                <td className="py-3 px-4">
-                  <select
+                <td
+                  className="py-3 px-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <AdminSelect
+                    variant="pill"
+                    ariaLabel="تغيير حالة الأوردر"
                     value={o.status}
-                    onChange={(e) =>
-                      updateOrderStatus(o.id, e.target.value as OrderStatus)
-                    }
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border focus:outline-none ${
-                      ORDER_STATUS_META[o.status].badgeClass
-                    }`}
-                  >
-                    {Object.entries(ORDER_STATUS_META).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v.labelAr}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(nextStatus) => updateOrderStatus(o.id, nextStatus)}
+                    options={ORDER_STATUS_OPTIONS}
+                  />
                 </td>
                 <td className="py-3 px-4">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSelectedOrder(o)}
-                      title="تفاصيل"
-                      className="w-8 h-8 rounded-full border border-border bg-cream/60 flex items-center justify-center text-ink hover:border-burgundy hover:text-burgundy transition"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPrintOrder(o)}
-                      title="طباعة بوليصة"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPrintOrder(o);
+                      }}
+                      title="فاتورة العميل"
+                      aria-label="فاتورة العميل"
                       className="w-8 h-8 rounded-full border border-border bg-cream/60 flex items-center justify-center text-burgundy hover:bg-burgundy hover:text-cream transition"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDeleteId(o.id)}
-                      title="حذف"
-                      className="w-8 h-8 rounded-full border border-border bg-cream/60 flex items-center justify-center text-ink-muted hover:bg-red-600 hover:text-white hover:border-red-600 transition"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </td>
@@ -309,7 +239,16 @@ export default function AdminOrdersPage() {
         {filtered.map((o) => (
           <div
             key={o.id}
-            className="p-4 rounded-2xl bg-card border border-border space-y-3"
+            role="button"
+            tabIndex={0}
+            onClick={() => setSelectedOrder(o)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setSelectedOrder(o);
+              }
+            }}
+            className="p-4 rounded-2xl bg-card border border-border space-y-3 cursor-pointer hover:border-burgundy/40 transition"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -342,45 +281,27 @@ export default function AdminOrdersPage() {
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-border/70">
-              <select
-                value={o.status}
-                onChange={(e) =>
-                  updateOrderStatus(o.id, e.target.value as OrderStatus)
-                }
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
-                  ORDER_STATUS_META[o.status].badgeClass
-                }`}
-              >
-                {Object.entries(ORDER_STATUS_META).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v.labelAr}
-                  </option>
-                ))}
-              </select>
+              <div onClick={(e) => e.stopPropagation()}>
+                <AdminSelect
+                  variant="pill"
+                  ariaLabel="تغيير حالة الأوردر"
+                  value={o.status}
+                  onChange={(nextStatus) => updateOrderStatus(o.id, nextStatus)}
+                  options={ORDER_STATUS_OPTIONS}
+                />
+              </div>
 
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setSelectedOrder(o)}
-                  className="px-3 py-1.5 rounded-full border border-border bg-cream/70 text-[11px] font-semibold"
-                >
-                  التفاصيل
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPrintOrder(o)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPrintOrder(o);
+                  }}
                   className="px-3 py-1.5 rounded-full bg-burgundy text-cream text-[11px] font-semibold flex items-center gap-1"
                 >
                   <Printer className="w-3 h-3" />
-                  <span>بوليصة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingDeleteId(o.id)}
-                  aria-label="حذف"
-                  className="w-7 h-7 rounded-full border border-border bg-cream/70 text-ink-muted hover:bg-red-600 hover:text-white flex items-center justify-center"
-                >
-                  <Trash2 className="w-3 h-3" />
+                  <span>الفاتورة</span>
                 </button>
               </div>
             </div>
@@ -466,9 +387,15 @@ export default function AdminOrdersPage() {
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 p-1.5 rounded-xl bg-cream border border-border hover:border-burgundy transition"
                   >
-                    <img
+                    <Image
                       src={selectedOrder.paymentProofUrl}
                       alt="إيصال التحويل"
+                      width={64}
+                      height={64}
+                      unoptimized={
+                        !selectedOrder.paymentProofUrl.startsWith("/") &&
+                        !selectedOrder.paymentProofUrl.includes("res.cloudinary.com")
+                      }
                       className="w-16 h-16 rounded-lg object-cover bg-studio"
                     />
                     <span className="inline-flex items-center gap-1 text-burgundy font-semibold pl-2">
@@ -492,9 +419,15 @@ export default function AdminOrdersPage() {
                   className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-card border border-border/80 text-xs"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <img
+                    <Image
                       src={it.image}
                       alt={it.nameAr || it.nameEn}
+                      width={44}
+                      height={48}
+                      unoptimized={
+                        !it.image.startsWith("/") &&
+                        !it.image.includes("res.cloudinary.com")
+                      }
                       className="w-11 h-12 rounded-lg object-cover bg-studio shrink-0"
                     />
                     <div className="min-w-0">
@@ -574,7 +507,7 @@ export default function AdminOrdersPage() {
                 className="flex-1 h-10 rounded-full bg-burgundy text-cream text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-burgundy-deep transition"
               >
                 <Printer className="w-4 h-4" />
-                <span>طباعة البوليصة</span>
+                <span>فاتورة العميل</span>
               </button>
             </div>
           </div>
@@ -584,21 +517,6 @@ export default function AdminOrdersPage() {
       <WaybillPrintModal
         order={printOrder}
         onClose={() => setPrintOrder(null)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(pendingDeleteId)}
-        title="تأكيد حذف الأوردر"
-        description={`هل أنت متأكد من حذف الأوردر ${pendingDeleteId ?? ""}؟ لا يمكن التراجع عن هذه العملية.`}
-        confirmLabel="حذف الأوردر"
-        onCancel={() => setPendingDeleteId(null)}
-        onConfirm={() => {
-          if (pendingDeleteId) {
-            deleteOrder(pendingDeleteId);
-            if (selectedOrder?.id === pendingDeleteId) setSelectedOrder(null);
-          }
-          setPendingDeleteId(null);
-        }}
       />
     </div>
   );

@@ -1,12 +1,15 @@
 "use client";
 
 import { getFirebaseAuth } from "@/lib/firebase";
+import { convertImageToWebP } from "@/lib/cutoutProcessor";
 
 const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ?? "";
 
 export const isCloudinaryConfigured = Boolean(cloudName);
 
+const MAX_RAW_INPUT_SIZE = 25 * 1024 * 1024;
 const MAX_IMAGE_SIZE = 8 * 1024 * 1024;
+const WEBP_RECOMPRESS_THRESHOLD = 1.5 * 1024 * 1024;
 const SUPPORTED_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -54,6 +57,11 @@ function compressImageToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const webpDataUrl = canvas.toDataURL("image/webp", 0.86);
+        if (webpDataUrl.startsWith("data:image/webp")) {
+          resolve(webpDataUrl);
+          return;
+        }
         const keepPng = file.type === "image/png";
         resolve(
           keepPng
@@ -82,11 +90,27 @@ export async function uploadImageToCloudinary(
   file: File,
   folder: "riva-step/products" | "riva-step/cutouts" = "riva-step/products"
 ): Promise<{ url: string; publicId?: string; via: "cloudinary" | "local" }> {
-  if (!SUPPORTED_TYPES.has(file.type)) {
-    throw new Error("يُسمح فقط بصور JPG و PNG و WebP");
+  if (!file.type.startsWith("image/")) {
+    throw new Error("يُسمح فقط بملفات الصور");
   }
-  if (file.size > MAX_IMAGE_SIZE) {
-    throw new Error("حجم الصورة يجب ألا يتعدى 8 ميجابايت");
+  if (file.size > MAX_RAW_INPUT_SIZE) {
+    throw new Error("حجم الصورة الأصلي يجب ألا يتعدى 25 ميجابايت");
+  }
+
+  let uploadFile = file;
+  if (
+    uploadFile.type !== "image/webp" ||
+    uploadFile.size > WEBP_RECOMPRESS_THRESHOLD
+  ) {
+    const isCutout = folder === "riva-step/cutouts";
+    uploadFile = await convertImageToWebP(uploadFile, {
+      maxDimension: isCutout ? 1000 : 1400,
+      quality: isCutout ? 0.92 : 0.88,
+    });
+  }
+
+  if (uploadFile.size > MAX_IMAGE_SIZE) {
+    throw new Error("حجم الصورة بعد الضغط يجب ألا يتعدى 8 ميجابايت");
   }
 
   if (isCloudinaryConfigured) {
@@ -117,7 +141,7 @@ export async function uploadImageToCloudinary(
     }
 
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("file", uploadFile);
     formData.append("api_key", sig.apiKey);
     formData.append("folder", sig.folder);
     formData.append("signature", sig.signature);
@@ -150,7 +174,7 @@ export async function uploadImageToCloudinary(
     };
   }
 
-  const dataUrl = await compressImageToDataUrl(file);
+  const dataUrl = await compressImageToDataUrl(uploadFile);
   return { url: dataUrl, via: "local" };
 }
 

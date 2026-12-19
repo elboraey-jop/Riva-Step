@@ -2,10 +2,12 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { getProductHref } from "@/lib/slug";
 
 const SNAPPY_SPRING = {
   type: "spring" as const,
@@ -165,12 +167,15 @@ export function ShoesFloatingStage() {
                       : "cursor-pointer hover:opacity-75 transition-opacity"
                   }`}
                 >
-                  <img
+                  <Image
                     src={shoe.cutoutImage || shoe.images[0]}
                     alt={shoe.nameEn}
-                    loading="eager"
-                    decoding="sync"
-                    fetchPriority="high"
+                    width={360}
+                    height={260}
+                    unoptimized={
+                      !(shoe.cutoutImage || shoe.images[0]).startsWith("/") &&
+                      !(shoe.cutoutImage || shoe.images[0]).includes("res.cloudinary.com")
+                    }
                     draggable={false}
                     className="h-36 sm:h-56 w-auto max-w-full object-contain drop-shadow-[0_24px_24px_rgba(34,17,21,0.16)]"
                   />
@@ -240,7 +245,7 @@ export function ShoesFloatingStage() {
                 Add Size {activeSize}
               </button>
               <Link
-                href={`/shop/${current.id}`}
+                href={getProductHref(current)}
                 className="h-10 px-5 rounded-full border border-border text-ink text-xs uppercase tracking-[0.14em] font-medium flex items-center hover:border-burgundy hover:text-burgundy transition"
               >
                 Details

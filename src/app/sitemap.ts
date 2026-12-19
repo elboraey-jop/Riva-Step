@@ -33,7 +33,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const productEntries: MetadataRoute.Sitemap = products
     .filter((p) => p.active)
     .map((p) => ({
-      url: `${baseUrl}/shop/${encodeURIComponent(p.id)}`,
+      url: `${baseUrl}/shop/${encodeURIComponent(p.slug || p.id)}`,
       lastModified: p.createdAt ? new Date(p.createdAt) : now,
       changeFrequency: "weekly",
       priority: 0.8,

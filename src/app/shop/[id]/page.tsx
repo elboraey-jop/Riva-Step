@@ -71,7 +71,7 @@ export default async function ProductDetailPage({
         },
         offers: {
           "@type": "Offer",
-          url: `${baseUrl}/shop/${encodeURIComponent(product.id)}`,
+          url: `${baseUrl}/shop/${encodeURIComponent(product.slug || product.id)}`,
           priceCurrency: "EGP",
           price: product.price,
           availability:

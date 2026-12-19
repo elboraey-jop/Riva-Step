@@ -13,7 +13,7 @@ import {
   verifyTurnstileToken,
 } from "@/lib/rateLimit";
 import {
-  generateOrderCode,
+  formatSequentialOrderCode,
   isValidEgyptPhone,
   normalizeEgyptPhone,
 } from "@/lib/validation";
@@ -165,13 +165,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Your bag is empty." }, { status: 400 });
     }
 
-    const orderId = generateOrderCode();
     const createdAt = new Date().toISOString();
     const adminDb = getAdminDb();
 
     // ==================== FULL PRODUCTION PATH (FIREBASE ADMIN + ATOMIC TRANSACTION) ====================
     if (adminDb) {
       const createdOrder = await adminDb.runTransaction(async (tx) => {
+        const counterRef = adminDb.doc("counters/orders");
+        const counterSnap = await tx.get(counterRef);
+        const lastSeqRaw = counterSnap.exists
+          ? Number((counterSnap.data() as { lastSeq?: number })?.lastSeq ?? 0)
+          : 0;
+        let nextSeq = Number.isFinite(lastSeqRaw) && lastSeqRaw >= 0 ? Math.floor(lastSeqRaw) + 1 : 1;
+        let orderId = formatSequentialOrderCode(nextSeq);
+
+        // Guard against collision if an admin manually created an order with this code
+        for (let guard = 0; guard < 25; guard += 1) {
+          const existingSnap = await tx.get(adminDb.doc(`orders/${orderId}`));
+          if (!existingSnap.exists) break;
+          nextSeq += 1;
+          orderId = formatSequentialOrderCode(nextSeq);
+        }
+
         const shippingSnap = await tx.get(adminDb.doc("config/shipping"));
         const settingsSnap = await tx.get(adminDb.doc("config/settings"));
         const shipping = shippingSnap.exists
@@ -294,6 +309,7 @@ export async function POST(req: NextRequest) {
           ...(appliedCode ? { promoCode: appliedCode } : {}),
         };
 
+        tx.set(counterRef, { lastSeq: nextSeq, updatedAt: createdAt }, { merge: true });
         tx.set(adminDb.doc(`orders/${orderId}`), order);
         return order;
       });
@@ -304,6 +320,7 @@ export async function POST(req: NextRequest) {
 
     // ==================== FALLBACK PATH (BEFORE FIREBASE_PRIVATE_KEY IS CONFIGURED) ====================
     // Still validates prices & totals server-side against live Firestore REST catalog!
+    const orderId = formatSequentialOrderCode(1);
     const [catalog, settings, shipping, coupon] = await Promise.all([
       getServerProducts(),
       getServerSettings(),

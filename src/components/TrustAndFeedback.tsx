@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
-import { DEFAULT_REVIEWS, useRivaStore } from "@/context/RivaStoreContext";
+import { useRivaStore } from "@/context/RivaStoreContext";
+import { getProductHref } from "@/lib/slug";
 import type { CustomerReview, Product } from "@/types/store";
 
 function ReviewCard({
@@ -19,17 +21,20 @@ function ReviewCard({
   const authorBlock = (
     <div className="pt-3.5 border-t border-border/70 flex items-center justify-center gap-3 group">
       {matchedProduct?.images[0] && (
-        <img
+        <Image
           src={matchedProduct.images[0]}
           alt={review.piece}
+          width={40}
+          height={48}
+          unoptimized={
+            !matchedProduct.images[0].startsWith("/") &&
+            !matchedProduct.images[0].includes("res.cloudinary.com")
+          }
           className="w-10 h-12 object-cover bg-studio shrink-0"
         />
       )}
       <div className="min-w-0 text-left">
-        <p className="text-xs font-semibold text-ink">
-          {review.name}{" "}
-          <span className="font-normal text-ink-muted">· {review.city}</span>
-        </p>
+        <p className="text-xs font-semibold text-ink">{review.name}</p>
         <p className="text-[11px] text-burgundy font-medium truncate group-hover:underline">
           {review.piece}
         </p>
@@ -55,7 +60,7 @@ function ReviewCard({
       </div>
 
       {matchedProduct ? (
-        <Link href={`/shop/${matchedProduct.id}`}>{authorBlock}</Link>
+        <Link href={getProductHref(matchedProduct)}>{authorBlock}</Link>
       ) : (
         authorBlock
       )}
@@ -68,8 +73,8 @@ export function TrustAndFeedback() {
   const [noteIdx, setNoteIdx] = useState(0);
 
   const visibleReviews = reviews.filter((r) => r.active);
-  const activeReviews =
-    visibleReviews.length > 0 ? visibleReviews : DEFAULT_REVIEWS;
+  if (visibleReviews.length === 0) return null;
+  const activeReviews = visibleReviews;
 
   const avgRating = (
     activeReviews.reduce((acc, r) => acc + (r.rating || 5), 0) /

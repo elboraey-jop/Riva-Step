@@ -2,10 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { AdminSelect } from "@/components/admin/AdminSelect";
+import { getCentersForGovernorateAr } from "@/lib/locations";
 import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
 import type {
   Department,
@@ -17,7 +20,7 @@ import type {
 
 export default function AdminManualOrderPage() {
   const router = useRouter();
-  const { products, shipping, calculateShipping, createManualOrder } =
+  const { products, shipping, calculateShipping, createManualOrder, showToast } =
     useRivaStore();
 
   const [customerName, setCustomerName] = useState("");
@@ -25,12 +28,20 @@ export default function AdminManualOrderPage() {
   const [governorate, setGovernorate] = useState(
     shipping.governorates[0]?.nameAr || "القاهرة"
   );
-  const [city, setCity] = useState("");
+  const centers = useMemo(
+    () => getCentersForGovernorateAr(governorate),
+    [governorate]
+  );
+  const [city, setCity] = useState(
+    () =>
+      getCentersForGovernorateAr(
+        shipping.governorates[0]?.nameAr || "القاهرة"
+      )[0]?.ar || ""
+  );
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [source, setSource] = useState<OrderSource>("whatsapp");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
-  const [depositPaid, setDepositPaid] = useState<number>(0);
   const [discountAmount, setDiscountAmount] = useState<number>(0);
 
   const [pickerDept, setPickerDept] = useState<Department>("bags");
@@ -55,7 +66,6 @@ export default function AdminManualOrderPage() {
   const afterDisc = Math.max(0, subtotal - discountAmount);
   const shippingFee = calculateShipping(governorate, afterDisc);
   const total = afterDisc + shippingFee;
-  const remainingCod = Math.max(0, total - depositPaid);
 
   const addItem = (p: Product, variantLabel: string) => {
     setItems((prev) => {
@@ -81,17 +91,22 @@ export default function AdminManualOrderPage() {
         },
       ];
     });
+    showToast(`تمت إضافة "${p.nameAr || p.nameEn}" للأوردر`);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     const cleanPhone = normalizeEgyptPhone(customerPhone);
-    if (!customerName.trim() || !customerPhone.trim() || items.length === 0)
+    if (!customerName.trim() || !customerPhone.trim() || items.length === 0) {
+      showToast("يرجى إكمال بيانات العميلة واختيار قطعة واحدة على الأقل");
       return;
+    }
 
     if (!isValidEgyptPhone(cleanPhone)) {
-      setError("يرجى إدخال رقم موبايل مصري صحيح (مثال: 010xxxxxxxx)");
+      const msg = "يرجى إدخال رقم موبايل مصري صحيح (مثال: 010xxxxxxxx)";
+      setError(msg);
+      showToast(msg);
       return;
     }
 
@@ -104,7 +119,7 @@ export default function AdminManualOrderPage() {
       notes: notes.trim() || undefined,
       source,
       paymentMethod,
-      depositPaid,
+      depositPaid: 0,
       discountAmount,
       items,
       status: "confirmed",
@@ -184,9 +199,15 @@ export default function AdminManualOrderPage() {
                   className="p-3 rounded-xl bg-cream/55 border border-border/80 flex flex-col justify-between gap-2.5"
                 >
                   <div className="flex items-center gap-2.5">
-                    <img
+                    <Image
                       src={p.images[0]}
                       alt={p.nameAr || p.nameEn}
+                      width={44}
+                      height={48}
+                      unoptimized={
+                        !p.images[0].startsWith("/") &&
+                        !p.images[0].includes("res.cloudinary.com")
+                      }
                       className="w-11 h-12 rounded-lg object-cover bg-studio shrink-0"
                     />
                     <div className="min-w-0">
@@ -248,9 +269,15 @@ export default function AdminManualOrderPage() {
                     className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <img
+                      <Image
                         src={it.image}
                         alt={it.nameAr || it.nameEn}
+                        width={40}
+                        height={44}
+                        unoptimized={
+                          !it.image.startsWith("/") &&
+                          !it.image.includes("res.cloudinary.com")
+                        }
                         className="w-10 h-11 rounded-lg object-cover bg-studio shrink-0"
                       />
                       <div className="min-w-0">
@@ -349,25 +376,30 @@ export default function AdminManualOrderPage() {
             </div>
             <div>
               <label className="font-semibold block mb-1">المحافظة</label>
-              <select
+              <AdminSelect
+                ariaLabel="المحافظة"
                 value={governorate}
-                onChange={(e) => setGovernorate(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border font-semibold focus:outline-none focus:border-burgundy"
-              >
-                {shipping.governorates.map((g) => (
-                  <option key={g.id} value={g.nameAr}>
-                    {g.nameAr} ({g.fee} EGP)
-                  </option>
-                ))}
-              </select>
+                onChange={(nextGov) => {
+                  setGovernorate(nextGov);
+                  const nextCenters = getCentersForGovernorateAr(nextGov);
+                  setCity(nextCenters[0]?.ar || "");
+                }}
+                options={shipping.governorates.map((g) => ({
+                  value: g.nameAr,
+                  label: `${g.nameAr} (${g.fee} EGP)`,
+                }))}
+              />
             </div>
             <div>
-              <label className="font-semibold block mb-1">المنطقة</label>
-              <input
-                type="text"
+              <label className="font-semibold block mb-1">المركز / المنطقة</label>
+              <AdminSelect
+                ariaLabel="المركز / المنطقة"
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border focus:outline-none focus:border-burgundy"
+                onChange={setCity}
+                options={centers.map((c) => ({
+                  value: c.ar,
+                  label: c.ar,
+                }))}
               />
             </div>
           </div>
@@ -385,35 +417,35 @@ export default function AdminManualOrderPage() {
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label className="font-semibold block mb-1">مصدر الطلب</label>
-              <select
+              <AdminSelect<OrderSource>
+                ariaLabel="مصدر الطلب"
                 value={source}
-                onChange={(e) => setSource(e.target.value as OrderSource)}
-                className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border font-semibold"
-              >
-                <option value="whatsapp">واتساب</option>
-                <option value="instagram">إنستجرام</option>
-                <option value="tiktok">تيك توك</option>
-                <option value="phone">مكالمة</option>
-                <option value="website">الموقع</option>
-              </select>
+                onChange={setSource}
+                options={[
+                  { value: "whatsapp", label: "واتساب" },
+                  { value: "instagram", label: "إنستجرام" },
+                  { value: "tiktok", label: "تيك توك" },
+                  { value: "phone", label: "مكالمة" },
+                  { value: "website", label: "الموقع" },
+                ]}
+              />
             </div>
 
             <div>
               <label className="font-semibold block mb-1">طريقة الدفع</label>
-              <select
+              <AdminSelect<PaymentMethod>
+                ariaLabel="طريقة الدفع"
                 value={paymentMethod}
-                onChange={(e) =>
-                  setPaymentMethod(e.target.value as PaymentMethod)
-                }
-                className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border font-semibold"
-              >
-                <option value="cod">عند الاستلام</option>
-                <option value="instapay">إنستاباي</option>
-                <option value="wallet">محفظة إلكترونية</option>
-              </select>
+                onChange={setPaymentMethod}
+                options={[
+                  { value: "cod", label: "عند الاستلام" },
+                  { value: "instapay", label: "إنستاباي" },
+                  { value: "wallet", label: "محفظة إلكترونية" },
+                ]}
+              />
             </div>
 
-            <div>
+            <div className="col-span-2">
               <label className="font-semibold block mb-1">
                 الخصم (<span className="font-num">EGP</span>)
               </label>
@@ -423,20 +455,6 @@ export default function AdminManualOrderPage() {
                 dir="ltr"
                 value={discountAmount}
                 onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
-                className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border font-num text-left"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold block mb-1">
-                عربون مدفوع (<span className="font-num">EGP</span>)
-              </label>
-              <input
-                type="number"
-                min={0}
-                dir="ltr"
-                value={depositPaid}
-                onChange={(e) => setDepositPaid(Number(e.target.value) || 0)}
                 className="w-full h-10 px-3 rounded-xl bg-cream/60 border border-border font-num text-left"
               />
             </div>
@@ -469,12 +487,6 @@ export default function AdminManualOrderPage() {
               <span>الإجمالي</span>
               <span dir="ltr" className="font-num">
                 {formatEGP(total)}
-              </span>
-            </div>
-            <div className="flex justify-between text-xs font-semibold text-ink">
-              <span>المتبقي للتحصيل</span>
-              <span dir="ltr" className="font-num text-burgundy">
-                {formatEGP(remainingCod)}
               </span>
             </div>
           </div>

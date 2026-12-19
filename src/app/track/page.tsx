@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useState } from "react";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { Check, Loader2, Package, Search, Truck } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
@@ -170,7 +171,7 @@ function TrackInner() {
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="010xxxxxxxx"
+              placeholder="01023456789"
               className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num focus:outline-none focus:border-burgundy"
             />
           </div>
@@ -283,10 +284,16 @@ function TrackInner() {
                   key={i}
                   className="flex items-center gap-3 p-2.5 bg-cream/60 border border-border/60"
                 >
-                  <img
+                  <Image
                     src={it.image}
                     alt={it.nameEn}
-                    className="w-12 h-14 object-cover bg-studio"
+                    width={48}
+                    height={56}
+                    unoptimized={
+                      !it.image.startsWith("/") &&
+                      !it.image.includes("res.cloudinary.com")
+                    }
+                    className="w-12 h-14 object-cover bg-studio shrink-0"
                   />
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-ink truncate">

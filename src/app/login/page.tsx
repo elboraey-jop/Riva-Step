@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Package, User } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
+import { StorefrontSelect } from "@/components/StorefrontSelect";
+import { getGovernorateEnFromAr } from "@/lib/locations";
 import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
 
 export default function LoginPage() {
@@ -84,17 +86,17 @@ export default function LoginPage() {
             <label className="text-xs font-medium text-ink block mb-1">
               Governorate
             </label>
-            <select
+            <StorefrontSelect
+              ariaLabel="Governorate"
               value={gov}
-              onChange={(e) => setGov(e.target.value)}
-              className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-arabic focus:outline-none focus:border-burgundy"
-            >
-              {shipping.governorates.map((g) => (
-                <option key={g.id} value={g.nameAr}>
-                  {g.nameAr}
-                </option>
-              ))}
-            </select>
+              searchPlaceholder="Search governorate..."
+              onChange={setGov}
+              options={shipping.governorates.map((g) => ({
+                value: g.nameAr,
+                label: `${getGovernorateEnFromAr(g.nameAr)} — ${g.nameAr}`,
+                searchTerms: `${getGovernorateEnFromAr(g.nameAr)} ${g.nameAr}`,
+              }))}
+            />
           </div>
 
           <button

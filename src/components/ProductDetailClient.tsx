@@ -1,18 +1,23 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   Minus,
   Plus,
   Ruler,
   ShoppingBag,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { decodeSlugParam } from "@/lib/slug";
 import { trackEvent } from "@/lib/analytics";
 import { ProductCard } from "@/components/ProductCard";
 import type { Product } from "@/types/store";
@@ -43,8 +48,15 @@ export function ProductDetailClient({
     isWishlisted,
   } = useRivaStore();
 
+  const decodedId = decodeSlugParam(id);
+  const lowerId = decodedId.toLowerCase();
   const product =
-    products.find((p) => p.id === id || p.slug === id) ?? initialProduct;
+    products.find(
+      (p) =>
+        p.slug?.toLowerCase() === lowerId ||
+        p.id === decodedId ||
+        p.id.toLowerCase() === lowerId
+    ) ?? initialProduct;
 
   useEffect(() => {
     if (!product) return;
@@ -60,6 +72,57 @@ export function ProductDetailClient({
   );
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [openSection, setOpenSection] = useState<AccordionKey>(null);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [prevProductId, setPrevProductId] = useState<string | undefined>(
+    product?.id
+  );
+
+  if (product?.id !== prevProductId) {
+    setPrevProductId(product?.id);
+    setActiveIdx(0);
+    setZoomOpen(false);
+  }
+
+  const galleryImages = useMemo(() => {
+    if (!product) return [];
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const raw of product.images || []) {
+      const url = raw?.trim();
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      list.push(url);
+    }
+    if (list.length === 0 && product.cutoutImage?.trim()) {
+      list.push(product.cutoutImage.trim());
+    }
+    return list;
+  }, [product]);
+
+  const safeIdx = galleryImages.length > 0 ? Math.min(activeIdx, galleryImages.length - 1) : 0;
+  const activeImage = galleryImages[safeIdx] || "";
+
+  const goPrevImage = useCallback(() => {
+    if (galleryImages.length <= 1) return;
+    setActiveIdx((i) => (i - 1 + galleryImages.length) % galleryImages.length);
+  }, [galleryImages.length]);
+
+  const goNextImage = useCallback(() => {
+    if (galleryImages.length <= 1) return;
+    setActiveIdx((i) => (i + 1) % galleryImages.length);
+  }, [galleryImages.length]);
+
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setZoomOpen(false);
+      else if (e.key === "ArrowLeft") goPrevImage();
+      else if (e.key === "ArrowRight") goNextImage();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomOpen, goPrevImage, goNextImage]);
 
   const related = useMemo(() => {
     if (!product) return [];
@@ -92,6 +155,24 @@ export function ProductDetailClient({
   const currentVariant =
     product.department === "bags" ? "" : `EU ${selectedSize}`;
 
+  const availableShoeSizes =
+    product.shoeSpecs?.sizes.filter((s) => s.stock > 0) ?? [];
+  const isOutOfStock =
+    product.department === "shoes"
+      ? availableShoeSizes.length === 0 || product.stock <= 0
+      : product.stock <= 0;
+  const selectedSizeAvailable =
+    product.department !== "shoes" ||
+    Boolean(
+      product.shoeSpecs?.sizes.some(
+        (s) => s.size === selectedSize && s.stock > 0
+      )
+    );
+  const canAddToBag = !isOutOfStock && selectedSizeAvailable;
+
+  const isExternalUnopt = (src: string) =>
+    !src.startsWith("/") && !src.includes("res.cloudinary.com");
+
   const toggleSection = (key: Exclude<AccordionKey, null>) =>
     setOpenSection((prev) => (prev === key ? null : key));
 
@@ -114,19 +195,41 @@ export function ProductDetailClient({
       </nav>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-12 items-start">
-        {/* Studio Product Image */}
-        <div className="lg:col-span-5">
-          <div className="relative aspect-square w-full max-w-[330px] sm:max-w-[390px] lg:max-w-[430px] mx-auto bg-studio overflow-hidden flex items-center justify-center p-7 sm:p-9">
-            <img
-              src={product.cutoutImage || product.images[0]}
-              alt={product.nameEn}
-              className="max-h-[84%] max-w-[84%] object-contain"
-            />
+        {/* Studio Product Gallery */}
+        <div className="lg:col-span-5 space-y-3">
+          <div className="relative aspect-[4/5] w-full max-w-[330px] sm:max-w-[390px] lg:max-w-[430px] mx-auto bg-studio overflow-hidden group">
+            {activeImage && (
+              <button
+                type="button"
+                onClick={() => setZoomOpen(true)}
+                aria-label={`Zoom ${product.nameEn}`}
+                className="relative block w-full h-full cursor-zoom-in"
+              >
+                <Image
+                  src={activeImage}
+                  alt={product.nameEn}
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 90vw, 430px"
+                  unoptimized={isExternalUnopt(activeImage)}
+                  className={`object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                    isOutOfStock ? "opacity-75" : ""
+                  }`}
+                />
+              </button>
+            )}
+
+            {isOutOfStock && (
+              <span className="absolute top-3.5 left-3.5 px-2.5 py-1 bg-ink/85 text-cream text-[10px] uppercase tracking-[0.12em] font-semibold pointer-events-none">
+                Out of Stock
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() => toggleWishlist(product.id)}
               aria-label="Save piece"
-              className={`absolute top-3.5 right-3.5 w-9 h-9 rounded-full flex items-center justify-center transition ${
+              className={`absolute top-3.5 right-3.5 w-9 h-9 rounded-full flex items-center justify-center transition z-10 ${
                 wishlisted
                   ? "bg-burgundy text-cream"
                   : "bg-card text-ink hover:bg-burgundy hover:text-cream"
@@ -134,7 +237,72 @@ export function ProductDetailClient({
             >
               <Heart className={`w-4 h-4 ${wishlisted ? "fill-current" : ""}`} />
             </button>
+
+            {galleryImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goPrevImage();
+                  }}
+                  aria-label="Previous image"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-cream/90 border border-border/70 flex items-center justify-center text-ink hover:bg-burgundy hover:text-cream transition z-10"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goNextImage();
+                  }}
+                  aria-label="Next image"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-cream/90 border border-border/70 flex items-center justify-center text-ink hover:bg-burgundy hover:text-cream transition z-10"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
+            {activeImage && (
+              <button
+                type="button"
+                onClick={() => setZoomOpen(true)}
+                aria-label="Open zoom view"
+                className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-cream/90 border border-border/70 flex items-center justify-center text-ink-muted hover:text-burgundy hover:border-burgundy transition z-10"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+            )}
           </div>
+
+          {galleryImages.length > 1 && (
+            <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar max-w-[330px] sm:max-w-[390px] lg:max-w-[430px] mx-auto pt-1">
+              {galleryImages.map((imgUrl, idx) => (
+                <button
+                  key={imgUrl}
+                  type="button"
+                  onClick={() => setActiveIdx(idx)}
+                  aria-label={`View image ${idx + 1}`}
+                  className={`relative w-16 h-20 shrink-0 bg-studio overflow-hidden border-2 transition ${
+                    idx === safeIdx
+                      ? "border-burgundy"
+                      : "border-border hover:border-burgundy/50"
+                  }`}
+                >
+                  <Image
+                    src={imgUrl}
+                    alt={`${product.nameEn} view ${idx + 1}`}
+                    fill
+                    sizes="64px"
+                    unoptimized={isExternalUnopt(imgUrl)}
+                    className="object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Info & Configurator */}
@@ -226,11 +394,25 @@ export function ProductDetailClient({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => addToCart(product, currentVariant, 1, true)}
-              className="flex-1 h-12 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep transition"
+              disabled={!canAddToBag}
+              onClick={() => {
+                if (!canAddToBag) return;
+                addToCart(product, currentVariant, 1, true);
+              }}
+              className={`flex-1 h-12 rounded-full text-xs uppercase tracking-[0.14em] font-semibold flex items-center justify-center gap-2 transition ${
+                canAddToBag
+                  ? "bg-burgundy text-cream hover:bg-burgundy-deep"
+                  : "bg-stone-300 text-stone-600 cursor-not-allowed"
+              }`}
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>Add to Bag — {formatEGP(product.price)}</span>
+              <span>
+                {isOutOfStock
+                  ? "Out of Stock"
+                  : !selectedSizeAvailable
+                    ? "Select Available Size"
+                    : `Add to Bag — ${formatEGP(product.price)}`}
+              </span>
             </button>
 
             <button
@@ -249,22 +431,22 @@ export function ProductDetailClient({
 
           {/* Editorial Hairline Accordion (Specifications / Details & Craft / Delivery & Inspection / Returns & Care) */}
           <div className="divide-y divide-border border-y border-border">
-            <div>
-              <button
-                type="button"
-                onClick={() => toggleSection("specs")}
-                className="w-full py-3.5 flex items-center justify-between text-xs uppercase tracking-[0.14em] font-semibold text-ink hover:text-burgundy transition"
-              >
-                <span>Specifications</span>
-                {openSection === "specs" ? (
-                  <Minus className="w-3.5 h-3.5 text-ink-muted" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5 text-ink-muted" />
-                )}
-              </button>
-              {openSection === "specs" && (
-                <div className="pb-4 text-xs">
-                  {product.department === "bags" && product.bagSpecs ? (
+            {product.department === "bags" && product.bagSpecs && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("specs")}
+                  className="w-full py-3.5 flex items-center justify-between text-xs uppercase tracking-[0.14em] font-semibold text-ink hover:text-burgundy transition"
+                >
+                  <span>Specifications</span>
+                  {openSection === "specs" ? (
+                    <Minus className="w-3.5 h-3.5 text-ink-muted" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5 text-ink-muted" />
+                  )}
+                </button>
+                {openSection === "specs" && (
+                  <div className="pb-4 text-xs">
                     <div className="grid grid-cols-2 gap-3.5">
                       <div>
                         <span className="text-[10px] uppercase tracking-wider text-ink-muted block">
@@ -301,29 +483,10 @@ export function ProductDetailClient({
                         </div>
                       )}
                     </div>
-                  ) : product.shoeSpecs ? (
-                    <div className="grid grid-cols-2 gap-3.5">
-                      <div>
-                        <span className="text-[10px] uppercase tracking-wider text-ink-muted block">
-                          Sole
-                        </span>
-                        <span className="text-ink">
-                          {product.shoeSpecs.soleType}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] uppercase tracking-wider text-ink-muted block">
-                          Material
-                        </span>
-                        <span className="text-ink">
-                          {product.shoeSpecs.material}
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <button
@@ -442,6 +605,70 @@ export function ProductDetailClient({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Zoom Lightbox */}
+      {zoomOpen && activeImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${product.nameEn} zoom view`}
+          onClick={() => setZoomOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/92 backdrop-blur-sm p-4 sm:p-8"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomOpen(false)}
+            aria-label="Close zoom view"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-cream/15 hover:bg-cream/25 text-cream flex items-center justify-center transition z-20"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          {galleryImages.length > 1 && (
+            <>
+              <span className="absolute top-5 left-5 text-xs font-num text-cream/85 tracking-widest z-20">
+                {safeIdx + 1} / {galleryImages.length}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrevImage();
+                }}
+                aria-label="Previous image"
+                className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-cream/15 hover:bg-cream/25 text-cream flex items-center justify-center transition z-20"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNextImage();
+                }}
+                aria-label="Next image"
+                className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-cream/15 hover:bg-cream/25 text-cream flex items-center justify-center transition z-20"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-3xl h-[80vh]"
+          >
+            <Image
+              src={activeImage}
+              alt={`${product.nameEn} enlarged view ${safeIdx + 1}`}
+              fill
+              sizes="95vw"
+              unoptimized={isExternalUnopt(activeImage)}
+              className="object-contain"
+            />
           </div>
         </div>
       )}

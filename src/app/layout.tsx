@@ -52,21 +52,6 @@ export const viewport: Viewport = {
   themeColor: "#FAF5F0",
 };
 
-const PRELOAD_HERO_IMAGES = [
-  "/images/bags/cutouts/bag-burgundy-crescent.webp",
-  "/images/bags/cutouts/bag-noir-moon.webp",
-  "/images/bags/cutouts/bag-ivory-quilted.webp",
-  "/images/bags/cutouts/bag-caramel-tote.webp",
-  "/images/bags/cutouts/bag-blush-bowler.webp",
-  "/images/bags/cutouts/bag-espresso-saddle.webp",
-  "/images/bags/cutouts/bag-champagne-clutch.webp",
-  "/images/shoes/cutouts/adidas-samba-cream.webp",
-  "/images/shoes/cutouts/nb-530-blush.webp",
-  "/images/shoes/cutouts/nike-court-lift.webp",
-  "/images/shoes/cutouts/dior-b22-white.webp",
-  "/images/shoes/cutouts/nb-9060-soft.webp",
-];
-
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -78,18 +63,6 @@ export default function RootLayout({
       dir="ltr"
       className={`${plusJakarta.variable} ${cormorant.variable} ${alexandria.variable}`}
     >
-      <head>
-        {PRELOAD_HERO_IMAGES.map((href) => (
-          <link
-            key={href}
-            rel="preload"
-            as="image"
-            type="image/webp"
-            href={href}
-            fetchPriority="high"
-          />
-        ))}
-      </head>
       <body className="font-sans bg-cream text-ink antialiased selection:bg-burgundy selection:text-cream min-h-screen flex flex-col">
         <AnalyticsScripts />
         <RivaStoreProvider>

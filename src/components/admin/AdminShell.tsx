@@ -6,15 +6,19 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpLeft,
+  ChartColumnBig,
   LayoutDashboard,
-  Layers,
   Loader2,
   LogOut,
+  Mail,
   Menu,
   Package,
   Settings,
   ShoppingBag,
+  Star,
+  Tag,
   Truck,
+  Users,
   X,
 } from "lucide-react";
 import { RivaLogo } from "@/components/RivaLogo";
@@ -26,15 +30,19 @@ const ADMIN_NAV = [
   { href: "/admin", label: "الرئيسية", icon: LayoutDashboard },
   { href: "/admin/orders", label: "الأوردرات", icon: ShoppingBag },
   { href: "/admin/products", label: "المنتجات", icon: Package },
-  { href: "/admin/merchandising", label: "الترتيب والعرض", icon: Layers },
+  { href: "/admin/customers", label: "العملاء", icon: Users },
+  { href: "/admin/messages", label: "الرسائل", icon: Mail },
+  { href: "/admin/analytics", label: "الإحصائيات", icon: ChartColumnBig },
+  { href: "/admin/coupons", label: "الكوبونات", icon: Tag },
+  { href: "/admin/reviews", label: "آراء العملاء", icon: Star },
   { href: "/admin/shipping", label: "الشحن", icon: Truck },
   { href: "/admin/settings", label: "الإعدادات", icon: Settings },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, loading, authMode, logout } = useAdminAuth();
-  const { orders, cloudMode } = useRivaStore();
+  const { user, loading, logout } = useAdminAuth();
+  const { orders, messages, showToast } = useRivaStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (loading) {
@@ -54,6 +62,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   const newOrdersCount = orders.filter((o) => o.status === "new").length;
+  const unreadMessagesCount = messages.filter((m) => !m.read).length;
 
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
@@ -63,6 +72,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       {ADMIN_NAV.map((item) => {
         const Icon = item.icon;
         const active = isActive(item.href);
+        const badgeCount =
+          item.href === "/admin/orders"
+            ? newOrdersCount
+            : item.href === "/admin/messages"
+              ? unreadMessagesCount
+              : 0;
         return (
           <Link
             key={item.href}
@@ -82,7 +97,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               />
               <span>{item.label}</span>
             </span>
-            {item.href === "/admin/orders" && newOrdersCount > 0 && (
+            {badgeCount > 0 && (
               <span
                 dir="ltr"
                 className={`min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-num font-bold flex items-center justify-center ${
@@ -91,7 +106,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                     : "bg-burgundy/10 text-burgundy"
                 }`}
               >
-                {newOrdersCount}
+                {badgeCount}
               </span>
             )}
           </Link>
@@ -102,25 +117,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const renderSidebarFooter = (onNavigate?: () => void) => (
     <div className="space-y-3 pt-4 border-t border-border">
-      <div className="px-2 space-y-1">
-        <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              cloudMode === "firebase" ? "bg-emerald-600" : "bg-gold"
-            }`}
-          />
-          <span>
-            {authMode === "firebase" ? "متصل بالسحابة" : "وضع المعاينة المحلي"}
-          </span>
-        </div>
-        <p
-          dir="ltr"
-          className="text-[11px] text-ink-muted font-num truncate text-right"
-        >
-          {user.email}
-        </p>
-      </div>
-
       <div className="flex flex-col gap-1.5">
         <Link
           href="/"
@@ -135,7 +131,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => {
             onNavigate?.();
-            void logout();
+            void logout().then(() => showToast("تم تسجيل الخروج"));
           }}
           className="flex items-center justify-center gap-1.5 w-full h-9 rounded-full text-xs font-medium text-ink-muted hover:text-burgundy hover:bg-burgundy/5 transition"
         >
@@ -246,13 +242,23 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         {[
           { href: "/admin", label: "الرئيسية", icon: LayoutDashboard },
           {
+            href: "/admin/analytics",
+            label: "الإحصائيات",
+            icon: ChartColumnBig,
+          },
+          {
             href: "/admin/orders",
             label: "الأوردرات",
             icon: ShoppingBag,
             badge: newOrdersCount,
           },
           { href: "/admin/products", label: "المنتجات", icon: Package },
-          { href: "/admin/merchandising", label: "الترتيب", icon: Layers },
+          {
+            href: "/admin/messages",
+            label: "الرسائل",
+            icon: Mail,
+            badge: unreadMessagesCount,
+          },
           { href: "/admin/settings", label: "الإعدادات", icon: Settings },
         ].map((item) => {
           const Icon = item.icon;
@@ -261,7 +267,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex flex-col items-center justify-center px-2.5 py-1 text-[10px] transition ${
+              className={`relative flex flex-col items-center justify-center px-1.5 py-1 text-[10px] transition ${
                 active ? "text-burgundy font-semibold" : "text-ink-muted"
               }`}
             >

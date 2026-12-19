@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { onAuthStateChanged } from "firebase/auth";
@@ -15,7 +16,7 @@ import {
   extractCloudinaryPublicId,
 } from "@/lib/cloudinary";
 import { trackEvent } from "@/lib/analytics";
-import { generateOrderCode } from "@/lib/validation";
+import { getNextSequentialOrderCode } from "@/lib/validation";
 import {
   batchSaveProductOrder,
   deleteCouponFromFirestore,
@@ -41,10 +42,7 @@ import {
   updateProductInFirestore,
 } from "@/lib/firestoreStore";
 import {
-  SEED_LOOK_PAIRINGS,
-  SEED_MERCHANDISING,
-  SEED_ORDERS,
-  SEED_PRODUCTS,
+  DEFAULT_WORKING_HOURS,
   SEED_SETTINGS,
   SEED_SHIPPING,
 } from "@/data/seed";
@@ -67,7 +65,15 @@ import type {
   SiteSettings,
 } from "@/types/store";
 
-const STORAGE_KEY = "riva_step_state_v4";
+const STORAGE_KEY = "riva_step_state_v5";
+
+const EMPTY_MERCHANDISING: HomeMerchandising = {
+  heroRailProductIds: [],
+  shoesStageProductIds: [],
+  bestSellerIds: [],
+  newArrivalIds: [],
+  editorsPickIds: [],
+};
 
 export const DEFAULT_REVIEWS: CustomerReview[] = [
   {
@@ -133,17 +139,17 @@ interface PersistedState {
 }
 
 const DEFAULT_PERSISTED: PersistedState = {
-  products: SEED_PRODUCTS,
-  orders: SEED_ORDERS,
+  products: [],
+  orders: [],
   shipping: SEED_SHIPPING,
   settings: SEED_SETTINGS,
-  merchandising: SEED_MERCHANDISING,
-  lookPairings: SEED_LOOK_PAIRINGS,
+  merchandising: EMPTY_MERCHANDISING,
+  lookPairings: [],
   coupons: DEFAULT_COUPONS,
-  reviews: DEFAULT_REVIEWS,
+  reviews: [],
   messages: [],
   cart: [],
-  wishlist: ["bag-riva-crescent-burgundy", "shoe-adidas-samba-cream"],
+  wishlist: [],
   customer: null,
 };
 
@@ -158,6 +164,8 @@ export interface PlaceOrderPayload {
   paymentMethod: PaymentMethod;
   paymentReference?: string;
   paymentProofUrl?: string;
+  promoCode?: string;
+  turnstileToken?: string;
   source?: OrderSource;
   depositPaid?: number;
 }
@@ -298,16 +306,22 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [quickInspectId, setQuickInspectId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3200);
   }, []);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const t = setTimeout(() => setToastMessage(null), 3200);
-    return () => clearTimeout(t);
-  }, [toastMessage]);
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -321,13 +335,14 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             ? {
                 ...SEED_SETTINGS,
                 ...parsed.settings,
+                workingHours: DEFAULT_WORKING_HOURS,
                 announcementText:
                   parsed.settings.announcementText === LEGACY_ANNOUNCEMENT
                     ? SEED_SETTINGS.announcementText
                     : parsed.settings.announcementText,
               }
             : SEED_SETTINGS;
-          const normalizedProducts = parsed.products?.length
+          const normalizedProducts = Array.isArray(parsed.products)
             ? parsed.products.map((p) => ({
                 ...p,
                 cutoutImage: p.cutoutImage?.replace(
@@ -335,16 +350,18 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
                   "$1.webp"
                 ),
               }))
-            : SEED_PRODUCTS;
+            : [];
           setState({
             products: normalizedProducts,
-            orders: parsed.orders ? parsed.orders : SEED_ORDERS,
+            orders: Array.isArray(parsed.orders) ? parsed.orders : [],
             shipping: parsed.shipping ?? SEED_SHIPPING,
             settings: hydratedSettings,
-            merchandising: parsed.merchandising ?? SEED_MERCHANDISING,
-            lookPairings: parsed.lookPairings ?? SEED_LOOK_PAIRINGS,
+            merchandising: parsed.merchandising ?? EMPTY_MERCHANDISING,
+            lookPairings: Array.isArray(parsed.lookPairings)
+              ? parsed.lookPairings
+              : [],
             coupons: parsed.coupons?.length ? parsed.coupons : DEFAULT_COUPONS,
-            reviews: parsed.reviews?.length ? parsed.reviews : DEFAULT_REVIEWS,
+            reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
             messages: parsed.messages ?? [],
             cart: parsed.cart ?? [],
             wishlist: parsed.wishlist ?? [],
@@ -400,7 +417,10 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     const unsubSettings = subscribeConfigDoc<SiteSettings>(
       "settings",
       (data) => {
-        setState((prev) => ({ ...prev, settings: data }));
+        setState((prev) => ({
+          ...prev,
+          settings: { ...data, workingHours: DEFAULT_WORKING_HOURS },
+        }));
       }
     );
     const unsubMerch = subscribeConfigDoc<HomeMerchandising>(
@@ -707,7 +727,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       const shippingFee = calculateShipping(payload.governorate, afterDiscount);
       const total = afterDiscount + shippingFee;
       const newOrder: Order = {
-        id: generateOrderCode(),
+        id: getNextSequentialOrderCode(state.orders.map((o) => o.id)),
         createdAt: new Date().toISOString(),
         status: "new",
         source: payload.source ?? "website",
@@ -757,6 +777,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       discountAmount,
       calculateShipping,
       state.cart,
+      state.orders,
       promoApplied,
       promoCode,
       removePromo,
@@ -780,6 +801,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
           paymentReference: payload.paymentReference,
           paymentProofUrl: payload.paymentProofUrl,
           promoCode: promoApplied ? promoCode : undefined,
+          turnstileToken: payload.turnstileToken,
           items: state.cart.map((c) => ({
             productId: c.productId,
             variantLabel: c.variantLabel,
@@ -799,6 +821,14 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const order = data.order;
+      try {
+        sessionStorage.setItem(
+          `riva_last_order_${order.id}`,
+          JSON.stringify(order)
+        );
+      } catch {
+        // ignore storage quota/privacy mode errors
+      }
       if (data.mode === "client_persist" && isFirebaseConfigured) {
         await saveOrderToFirestore(order);
       }
@@ -985,6 +1015,9 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
           showToast("تعذر تحديث حالة النشر سحابياً");
         });
       }
+      showToast(
+        nextActive ? "تم إظهار المنتج في المتجر" : "تم إخفاء المنتج من المتجر"
+      );
     },
     [state.products, showToast]
   );
@@ -999,7 +1032,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
           ? payload.shippingOverride
           : calculateShipping(payload.governorate, afterDisc);
       const created: Order = {
-        id: generateOrderCode(),
+        id: getNextSequentialOrderCode(state.orders.map((o) => o.id)),
         createdAt: new Date().toISOString(),
         status: payload.status ?? "confirmed",
         source: payload.source ?? "whatsapp",
@@ -1048,7 +1081,7 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       showToast(`تم إنشاء الأوردر ${created.id} بنجاح`);
       return created;
     },
-    [calculateShipping, state.products, showToast]
+    [calculateShipping, state.products, state.orders, showToast]
   );
 
   const updateOrderStatus = useCallback(
@@ -1150,9 +1183,13 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateSiteSettings = useCallback(
     (next: SiteSettings) => {
-      setState((prev) => ({ ...prev, settings: next }));
+      const normalized: SiteSettings = {
+        ...next,
+        workingHours: DEFAULT_WORKING_HOURS,
+      };
+      setState((prev) => ({ ...prev, settings: normalized }));
       if (isFirebaseConfigured) {
-        void saveConfigDoc("settings", next).catch(() => {
+        void saveConfigDoc("settings", normalized).catch(() => {
           showToast("تعذر حفظ الإعدادات سحابياً");
         });
       }
@@ -1283,15 +1320,23 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  const markMessageRead = useCallback((id: string, read: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      messages: prev.messages.map((m) => (m.id === id ? { ...m, read } : m)),
-    }));
-    if (isFirebaseConfigured) {
-      void markMessageReadInFirestore(id, read).catch(() => undefined);
-    }
-  }, []);
+  const markMessageRead = useCallback(
+    (id: string, read: boolean) => {
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.map((m) => (m.id === id ? { ...m, read } : m)),
+      }));
+      if (isFirebaseConfigured) {
+        void markMessageReadInFirestore(id, read).catch(() => {
+          showToast("تعذر تحديث حالة الرسالة سحابياً");
+        });
+      }
+      showToast(
+        read ? "تم تعليم الرسالة كمقروءة" : "تم تعليم الرسالة كغير مقروءة"
+      );
+    },
+    [showToast]
+  );
 
   const deleteMessage = useCallback(
     (id: string) => {

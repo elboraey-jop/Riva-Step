@@ -2,12 +2,15 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Minus, Plus, ShoppingBag, Tag, Trash2 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { getProductHref } from "@/lib/slug";
 
 export default function CartPage() {
   const {
+    products,
     cart,
     subtotal,
     discountAmount,
@@ -61,13 +64,23 @@ export default function CartPage() {
                 className="flex gap-4 py-5"
               >
                 <Link
-                  href={`/shop/${item.productId}`}
-                  className="w-24 h-28 bg-studio overflow-hidden shrink-0"
+                  href={getProductHref(
+                    products.find((p) => p.id === item.productId) ?? {
+                      id: item.productId,
+                    }
+                  )}
+                  className="relative w-24 h-28 bg-studio overflow-hidden shrink-0"
                 >
-                  <img
+                  <Image
                     src={item.image}
                     alt={item.nameEn}
-                    className="w-full h-full object-cover"
+                    fill
+                    sizes="96px"
+                    unoptimized={
+                      !item.image.startsWith("/") &&
+                      !item.image.includes("res.cloudinary.com")
+                    }
+                    className="object-cover"
                   />
                 </Link>
                 <div className="flex-1 flex flex-col justify-between">

@@ -4,9 +4,11 @@ import React, { useState } from "react";
 import { Eye, EyeOff, Loader2, Lock } from "lucide-react";
 import { RivaLogo } from "@/components/RivaLogo";
 import { useAdminAuth } from "@/context/AdminAuthContext";
+import { useRivaStore } from "@/context/RivaStoreContext";
 
 export function AdminLoginView() {
   const { login, loginPreviewQuick, authMode } = useAdminAuth();
+  const { showToast } = useRivaStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -19,6 +21,7 @@ export function AdminLoginView() {
     setSubmitting(true);
     try {
       await login(email, password);
+      showToast("تم تسجيل الدخول بنجاح");
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "تعذر تسجيل الدخول، حاول مرة أخرى"
@@ -118,7 +121,10 @@ export function AdminLoginView() {
               </p>
               <button
                 type="button"
-                onClick={loginPreviewQuick}
+                onClick={() => {
+                  loginPreviewQuick();
+                  showToast("تم الدخول لوضع المعاينة");
+                }}
                 className="w-full h-10 rounded-full border border-border bg-cream/60 text-xs font-semibold text-ink hover:border-burgundy hover:text-burgundy transition"
               >
                 دخول سريع للمعاينة

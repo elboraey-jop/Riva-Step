@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Heart, Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
+import { getProductHref } from "@/lib/slug";
 
 export function HeroQuickInspectModal() {
   const {
@@ -63,6 +64,11 @@ export function HeroQuickInspectModal() {
       : 0;
 
   const isShoes = product?.department === "shoes";
+  const isOutOfStock = product
+    ? isShoes
+      ? availableSizes.length === 0 || product.stock <= 0
+      : product.stock <= 0
+    : false;
   const stageCaption =
     isShoes && availableSizes.length > 0
       ? `EU ${availableSizes[0].size} – ${availableSizes[availableSizes.length - 1].size}`
@@ -180,7 +186,9 @@ export function HeroQuickInspectModal() {
                 <div className="mt-5 flex items-center gap-2.5">
                   <button
                     type="button"
+                    disabled={isOutOfStock}
                     onClick={() => {
+                      if (isOutOfStock) return;
                       addToCart(
                         product,
                         isShoes ? `EU ${activeSize}` : "",
@@ -189,10 +197,20 @@ export function HeroQuickInspectModal() {
                       );
                       setQuickInspectId(null);
                     }}
-                    className="flex-1 h-12 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.15em] font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep transition shadow-sm"
+                    className={`flex-1 h-12 rounded-full text-xs uppercase tracking-[0.15em] font-semibold flex items-center justify-center gap-2 transition shadow-sm ${
+                      isOutOfStock
+                        ? "bg-stone-300 text-stone-600 cursor-not-allowed"
+                        : "bg-burgundy text-cream hover:bg-burgundy-deep"
+                    }`}
                   >
                     <ShoppingBag className="w-4 h-4" />
-                    <span>{isShoes ? `Add Size ${activeSize}` : "Add to Bag"}</span>
+                    <span>
+                      {isOutOfStock
+                        ? "Out of Stock"
+                        : isShoes
+                          ? `Add Size ${activeSize}`
+                          : "Add to Bag"}
+                    </span>
                   </button>
 
                   <button
@@ -266,18 +284,6 @@ export function HeroQuickInspectModal() {
 
                           {product.shoeSpecs && (
                             <dl className="pt-2.5 pb-1 space-y-2 text-xs">
-                              <div className="flex justify-between gap-4 border-b border-border/60 pb-1.5">
-                                <dt className="text-ink-muted">Material</dt>
-                                <dd className="text-ink text-right">
-                                  {product.shoeSpecs.material}
-                                </dd>
-                              </div>
-                              <div className="flex justify-between gap-4 border-b border-border/60 pb-1.5">
-                                <dt className="text-ink-muted">Sole</dt>
-                                <dd className="text-ink text-right">
-                                  {product.shoeSpecs.soleType}
-                                </dd>
-                              </div>
                               <div className="flex justify-between gap-4">
                                 <dt className="text-ink-muted">Available Sizes</dt>
                                 <dd className="font-num font-medium text-ink text-right">
@@ -293,7 +299,7 @@ export function HeroQuickInspectModal() {
                 )}
 
                 <Link
-                  href={`/shop/${product.id}`}
+                  href={getProductHref(product)}
                   onClick={() => setQuickInspectId(null)}
                   className="mt-4 inline-flex items-center justify-center sm:justify-start gap-1.5 text-[11px] tracking-[0.16em] uppercase font-medium text-ink-muted hover:text-burgundy transition"
                 >

@@ -2,22 +2,32 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
+  Banknote,
   Check,
   Copy,
   ImagePlus,
   Loader2,
   ShieldCheck,
+  Smartphone,
   Tag,
   Truck,
+  Wallet,
   X,
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 import { uploadReceiptToCloudinary } from "@/lib/cloudinary";
 import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
+import {
+  getCentersForGovernorateAr,
+  getGovernorateEnFromAr,
+} from "@/lib/locations";
 import { trackEvent } from "@/lib/analytics";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { StorefrontSelect } from "@/components/StorefrontSelect";
 import type { PaymentMethod } from "@/types/store";
 
 export default function CheckoutPage() {
@@ -47,7 +57,13 @@ export default function CheckoutPage() {
   const [governorate, setGovernorate] = useState(
     customer?.governorate || activeGovs[0]?.nameAr || "القاهرة"
   );
-  const [city, setCity] = useState("");
+  const centers = getCentersForGovernorateAr(governorate);
+  const [city, setCity] = useState(
+    () =>
+      getCentersForGovernorateAr(
+        customer?.governorate || activeGovs[0]?.nameAr || "القاهرة"
+      )[0]?.ar || ""
+  );
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
@@ -55,6 +71,7 @@ export default function CheckoutPage() {
   const [paymentProofUrl, setPaymentProofUrl] = useState("");
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [promoInput, setPromoInput] = useState(promoCode);
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -118,15 +135,20 @@ export default function CheckoutPage() {
 
     if (!isValidEgyptPhone(cleanPhone)) {
       setError(
-        "Please enter a valid Egyptian mobile number (e.g. 010xxxxxxxx)."
+        "Please enter a valid Egyptian mobile number (e.g. 01023456789)."
       );
       return;
     }
 
     if (cleanAlt && !isValidEgyptPhone(cleanAlt)) {
       setError(
-        "Alternate phone must be a valid Egyptian mobile number (e.g. 010xxxxxxxx)."
+        "Alternate phone must be a valid Egyptian mobile number (e.g. 01023456789)."
       );
+      return;
+    }
+
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError("Please complete the verification check before placing your order.");
       return;
     }
 
@@ -149,6 +171,7 @@ export default function CheckoutPage() {
           paymentMethod !== "cod" && paymentProofUrl
             ? paymentProofUrl
             : undefined,
+        turnstileToken: turnstileToken || undefined,
         source: "website",
       });
       router.push(`/checkout/success?order=${order.id}`);
@@ -177,8 +200,89 @@ export default function CheckoutPage() {
     );
   }
 
+  const transferVerificationPanel = (
+    <div className="p-4 bg-cream border border-border border-r-2 border-r-burgundy space-y-3 text-xs font-arabic">
+      <div className="flex items-center gap-2 pb-2.5 border-b border-border/70">
+        <ShieldCheck className="w-4 h-4 text-burgundy shrink-0" />
+        <p className="font-semibold text-ink text-[13px]">
+          تأكيد التحويل
+        </p>
+      </div>
+      <p className="text-ink-muted leading-relaxed">
+        أضف رقم المُرسِل أو ارفع صورة الإيصال لتسريع تأكيد طلبك.
+      </p>
+      <div>
+        <label className="font-semibold text-ink block mb-1">
+          رقم المُرسِل
+        </label>
+        <p className="text-[11px] text-ink-muted mb-1.5">
+          رقم التليفون اللي تم التحويل منه.
+        </p>
+        <input
+          type="text"
+          dir="ltr"
+          value={paymentReference}
+          onChange={(e) => setPaymentReference(e.target.value)}
+          placeholder="01023456789"
+          className="w-full h-10 px-3 bg-card border border-border text-sm font-num focus:outline-none focus:border-burgundy"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-burgundy text-burgundy font-semibold cursor-pointer hover:bg-burgundy hover:text-cream transition">
+          {uploadingReceipt ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <ImagePlus className="w-3.5 h-3.5" />
+          )}
+          <span>
+            {uploadingReceipt
+              ? "جاري الرفع..."
+              : paymentProofUrl
+                ? "تغيير الإيصال"
+                : "ارفع صورة الإيصال"}
+          </span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={uploadingReceipt}
+            onChange={(e) => void handleReceiptUpload(e)}
+            className="hidden"
+          />
+        </label>
+
+        {paymentProofUrl && (
+          <div className="flex items-center gap-2 bg-card border border-border p-1 pr-2">
+            <Image
+              src={paymentProofUrl}
+              alt="Receipt preview"
+              width={36}
+              height={36}
+              unoptimized={
+                !paymentProofUrl.startsWith("/") &&
+                !paymentProofUrl.includes("res.cloudinary.com")
+              }
+              className="w-9 h-9 object-cover bg-studio"
+            />
+            <span className="text-[11px] text-emerald-700 font-medium">
+              تم الرفع
+            </span>
+            <button
+              type="button"
+              onClick={() => setPaymentProofUrl("")}
+              aria-label="حذف الإيصال"
+              className="text-ink-muted hover:text-red-700"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-8 py-8 sm:py-12">
+    <div dir="rtl" className="max-w-6xl mx-auto px-4 sm:px-8 py-8 sm:py-12 text-right">
       <div className="mb-8 text-center">
         <p className="text-[10px] tracking-[0.24em] uppercase text-gold font-semibold">
           Riva Step Checkout
@@ -194,8 +298,8 @@ export default function CheckoutPage() {
       >
         <div className="lg:col-span-7 space-y-6">
           <div className="p-6 bg-card border border-border space-y-4">
-            <h2 className="text-xs uppercase tracking-[0.16em] font-semibold text-ink">
-              Recipient Details
+            <h2 className="text-xs uppercase tracking-[0.16em] font-semibold text-ink font-arabic">
+              بيانات المستلم
             </h2>
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">
@@ -203,105 +307,118 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
               <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  Full Name *
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  الاسم بالكامل *
                 </label>
                 <input
                   type="text"
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Salma Ahmed"
+                  placeholder="Sara Ahmed"
                   className="w-full h-11 px-3.5 bg-cream border border-border text-sm focus:outline-none focus:border-burgundy"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  Mobile / WhatsApp *
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  رقم الهاتف *
                 </label>
                 <input
                   type="tel"
+                  dir="ltr"
                   required
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="010xxxxxxxx"
-                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num focus:outline-none focus:border-burgundy"
+                  placeholder="01023456789"
+                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num text-left focus:outline-none focus:border-burgundy"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  Governorate *
+            <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
+              <div className="min-w-0">
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  المحافظة *
                 </label>
-                <select
+                <StorefrontSelect
+                  dir="rtl"
+                  ariaLabel="المحافظة"
                   value={governorate}
-                  onChange={(e) => setGovernorate(e.target.value)}
-                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-arabic focus:outline-none focus:border-burgundy"
-                >
-                  {activeGovs.map((g) => (
-                    <option key={g.id} value={g.nameAr}>
-                      {g.nameAr} — {formatEGP(g.fee)}
-                    </option>
-                  ))}
-                </select>
+                  searchPlaceholder="ابحث عن المحافظة..."
+                  onChange={(nextGov) => {
+                    setGovernorate(nextGov);
+                    const nextCenters = getCentersForGovernorateAr(nextGov);
+                    setCity(nextCenters[0]?.ar || "");
+                  }}
+                  options={activeGovs.map((g) => ({
+                    value: g.nameAr,
+                    label: g.nameAr,
+                    sublabel: formatEGP(g.fee),
+                    searchTerms: `${getGovernorateEnFromAr(g.nameAr)} ${g.nameAr}`,
+                  }))}
+                />
               </div>
 
               <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  City / Area *
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  المركز *
                 </label>
-                <input
-                  type="text"
-                  required
+                <StorefrontSelect
+                  dir="rtl"
+                  ariaLabel="المركز"
                   value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Nasr City / Smouha"
-                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm focus:outline-none focus:border-burgundy"
+                  placeholder="اختر المركز"
+                  searchPlaceholder="ابحث عن المركز..."
+                  onChange={setCity}
+                  options={centers.map((c) => ({
+                    value: c.ar,
+                    label: c.ar,
+                    searchTerms: `${c.en} ${c.ar}`,
+                  }))}
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-xs font-medium text-ink block mb-1.5">
-                Street Address *
+              <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                العنوان بالتفصيل *
               </label>
               <input
                 type="text"
                 required
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Street, building, floor, landmark"
+                placeholder="الشارع، المبنى، الدور، علامة مميزة"
                 className="w-full h-11 px-3.5 bg-cream border border-border text-sm focus:outline-none focus:border-burgundy"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  Alternate Phone (Optional)
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  رقم تليفون احتياطي
                 </label>
                 <input
                   type="tel"
+                  dir="ltr"
                   value={altPhone}
                   onChange={(e) => setAltPhone(e.target.value)}
-                  placeholder="01xxxxxxxxx"
-                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num focus:outline-none focus:border-burgundy"
+                  placeholder="01023456789"
+                  className="w-full h-11 px-3.5 bg-cream border border-border text-sm font-num text-left focus:outline-none focus:border-burgundy"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-ink block mb-1.5">
-                  Delivery Notes (Optional)
+                <label className="text-xs font-medium text-ink block mb-1.5 font-arabic">
+                  تفاصيل
                 </label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Preferred call hours"
+                  placeholder="أوقات الاتصال المفضلة"
                   className="w-full h-11 px-3.5 bg-cream border border-border text-sm focus:outline-none focus:border-burgundy"
                 />
               </div>
@@ -310,8 +427,8 @@ export default function CheckoutPage() {
 
           {/* Payment */}
           <div className="p-6 bg-card border border-border space-y-3">
-            <h2 className="text-xs uppercase tracking-[0.16em] font-semibold text-ink">
-              Payment Method
+            <h2 className="text-xs uppercase tracking-[0.16em] font-semibold text-ink font-arabic">
+              طريقة الدفع
             </h2>
 
             {settings.codEnabled && (
@@ -330,11 +447,9 @@ export default function CheckoutPage() {
                   className="mt-1 accent-[#6B0F24]"
                 />
                 <div className="text-xs">
-                  <span className="font-semibold text-ink text-sm block">
-                    Cash on Delivery (Inspect First)
-                  </span>
-                  <span className="text-ink-muted">
-                    Check material &amp; sizing with the courier before paying.
+                  <span className="font-semibold text-ink text-sm flex items-center gap-2">
+                    <Banknote className="w-4 h-4 text-burgundy shrink-0" />
+                    <span className="font-arabic">دفع عند الاستلام</span>
                   </span>
                 </div>
               </label>
@@ -356,9 +471,13 @@ export default function CheckoutPage() {
                   className="mt-1 accent-[#6B0F24]"
                 />
                 <div className="flex-1 text-xs space-y-1.5">
-                  <span className="font-semibold text-ink text-sm block">
-                    InstaPay Transfer
+                  <span className="font-semibold text-ink text-sm flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-burgundy shrink-0" />
+                    <span>InstaPay Transfer</span>
                   </span>
+                  <p className="text-ink-muted font-arabic">
+                    حوّل المبلغ على حساب إنستاباي ده.
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 bg-card border border-border font-num font-bold text-burgundy">
                       {settings.instapayAccount}
@@ -371,13 +490,14 @@ export default function CheckoutPage() {
                       className="inline-flex items-center gap-1 text-burgundy font-semibold hover:underline"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
+                      <span className="font-arabic">نسخ</span>
                     </button>
                   </div>
-                  <p className="text-ink-muted">{settings.instapayName}</p>
                 </div>
               </label>
             )}
+
+            {paymentMethod === "instapay" && transferVerificationPanel}
 
             {settings.walletEnabled && (
               <label
@@ -395,9 +515,13 @@ export default function CheckoutPage() {
                   className="mt-1 accent-[#6B0F24]"
                 />
                 <div className="flex-1 text-xs space-y-1.5">
-                  <span className="font-semibold text-ink text-sm block">
-                    Mobile Wallet ({settings.walletProvider})
+                  <span className="font-semibold text-ink text-sm flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-burgundy shrink-0" />
+                    <span>Mobile Wallet</span>
                   </span>
+                  <p className="text-ink-muted font-arabic">
+                    حوّل المبلغ على رقم المحفظة ده.
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 bg-card border border-border font-num font-bold text-burgundy">
                       {settings.walletNumber}
@@ -410,89 +534,21 @@ export default function CheckoutPage() {
                       className="inline-flex items-center gap-1 text-burgundy font-semibold hover:underline"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
+                      <span className="font-arabic">نسخ</span>
                     </button>
                   </div>
                 </div>
               </label>
             )}
 
-            {/* Optional Transfer Verification Panel */}
-            {(paymentMethod === "instapay" || paymentMethod === "wallet") && (
-              <div className="mt-2 p-4 bg-cream border border-burgundy/25 space-y-3 text-xs">
-                <p className="font-semibold text-burgundy uppercase tracking-wider text-[11px]">
-                  Transfer Verification (Optional)
-                </p>
-                <p className="text-ink-muted leading-relaxed">
-                  Speed up confirmation by adding your transfer reference or
-                  attaching a screenshot of the receipt.
-                </p>
-                <div>
-                  <label className="font-medium text-ink block mb-1">
-                    Transaction Reference / Sender Number
-                  </label>
-                  <input
-                    type="text"
-                    value={paymentReference}
-                    onChange={(e) => setPaymentReference(e.target.value)}
-                    placeholder="e.g. IPN-948201 or 010xxxxxxxx"
-                    className="w-full h-10 px-3 bg-card border border-border text-xs font-num focus:outline-none focus:border-burgundy"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-burgundy text-burgundy font-semibold cursor-pointer hover:bg-burgundy hover:text-cream transition">
-                    {uploadingReceipt ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <ImagePlus className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {uploadingReceipt
-                        ? "Uploading..."
-                        : paymentProofUrl
-                          ? "Replace Receipt"
-                          : "Upload Receipt Screenshot"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={uploadingReceipt}
-                      onChange={(e) => void handleReceiptUpload(e)}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {paymentProofUrl && (
-                    <div className="flex items-center gap-2 bg-card border border-border p-1 pr-2">
-                      <img
-                        src={paymentProofUrl}
-                        alt="Receipt preview"
-                        className="w-9 h-9 object-cover bg-studio"
-                      />
-                      <span className="text-[11px] text-emerald-700 font-medium">
-                        Attached
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentProofUrl("")}
-                        aria-label="Remove receipt"
-                        className="text-ink-muted hover:text-red-700"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {paymentMethod === "wallet" && transferVerificationPanel}
           </div>
         </div>
 
         {/* Summary */}
-        <div className="lg:col-span-5 p-6 bg-card border border-border space-y-4 sticky top-24">
+        <div className="lg:col-span-5 p-6 bg-card border border-border space-y-4 sticky top-24 font-arabic">
           <h2 className="text-xs uppercase tracking-[0.16em] font-semibold text-ink">
-            Order Summary
+            ملخص الطلب
           </h2>
 
           <div className="space-y-2.5 max-h-64 overflow-y-auto">
@@ -501,9 +557,15 @@ export default function CheckoutPage() {
                 key={`${item.productId}-${item.variantLabel}`}
                 className="flex items-center gap-3 pb-2.5 border-b border-border/60"
               >
-                <img
+                <Image
                   src={item.image}
                   alt={item.nameEn}
+                  width={48}
+                  height={56}
+                  unoptimized={
+                    !item.image.startsWith("/") &&
+                    !item.image.includes("res.cloudinary.com")
+                  }
                   className="w-12 h-14 object-cover bg-studio shrink-0"
                 />
                 <div className="flex-1 min-w-0">
@@ -511,7 +573,7 @@ export default function CheckoutPage() {
                     {item.nameEn}
                   </p>
                   <p className="text-[11px] text-ink-muted">
-                    {item.variantLabel ? `${item.variantLabel} × ` : "Qty: "}
+                    {item.variantLabel ? `${item.variantLabel} × ` : "الكمية: "}
                     <span className="font-num">{item.qty}</span>
                   </p>
                 </div>
@@ -536,9 +598,9 @@ export default function CheckoutPage() {
                     removePromo();
                     setPromoInput("");
                   }}
-                  className="text-[11px] text-emerald-800 hover:underline font-medium"
+                  className="text-[11px] text-emerald-800 hover:underline font-medium font-arabic"
                 >
-                  Remove
+                  إزالة
                 </button>
               </div>
             ) : (
@@ -547,15 +609,15 @@ export default function CheckoutPage() {
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value)}
-                  placeholder="Promo code (e.g. RIVA10)"
-                  className="flex-1 h-10 px-3 bg-cream border border-border text-xs font-num uppercase focus:outline-none focus:border-burgundy"
+                  placeholder="كود الخصم (مثال: RIVA10)"
+                  className="flex-1 h-10 px-3 bg-cream border border-border text-xs font-num uppercase placeholder:normal-case placeholder:font-arabic placeholder:font-sans focus:outline-none focus:border-burgundy"
                 />
                 <button
                   type="button"
                   onClick={() => applyPromo(promoInput)}
-                  className="px-4 h-10 border border-burgundy text-burgundy text-xs font-semibold uppercase tracking-wider hover:bg-burgundy hover:text-cream transition"
+                  className="px-4 h-10 border border-burgundy text-burgundy text-xs font-semibold hover:bg-burgundy hover:text-cream transition font-arabic"
                 >
-                  Apply
+                  تطبيق
                 </button>
               </div>
             )}
@@ -566,48 +628,50 @@ export default function CheckoutPage() {
 
           <div className="space-y-2 text-xs pt-2">
             <div className="flex justify-between text-ink-muted">
-              <span>Subtotal</span>
+              <span>المجموع الفرعي</span>
               <span className="font-num font-semibold text-ink">
                 {formatEGP(subtotal)}
               </span>
             </div>
             {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-700 font-medium">
-                <span>Discount</span>
+                <span>الخصم</span>
                 <span className="font-num">-{formatEGP(discountAmount)}</span>
               </div>
             )}
             <div className="flex justify-between text-ink-muted">
-              <span>Shipping ({governorate})</span>
+              <span>الشحن ({governorate})</span>
               <span className="font-num font-semibold text-ink">
-                {shippingFee === 0 ? "Complimentary" : formatEGP(shippingFee)}
+                {shippingFee === 0 ? "Free" : formatEGP(shippingFee)}
               </span>
             </div>
             <div className="flex justify-between text-base font-bold text-ink pt-3 border-t border-border">
-              <span>Total</span>
+              <span>الإجمالي</span>
               <span className="font-num text-burgundy">{formatEGP(total)}</span>
             </div>
           </div>
 
+          <TurnstileWidget onToken={setTurnstileToken} />
+
           <button
             type="submit"
             disabled={submitting || uploadingReceipt}
-            className="w-full h-12 rounded-full bg-burgundy text-cream text-xs uppercase tracking-[0.14em] font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep disabled:opacity-60 transition"
+            className="w-full h-12 rounded-full bg-burgundy text-cream text-sm font-semibold flex items-center justify-center gap-2 hover:bg-burgundy-deep disabled:opacity-60 transition font-arabic"
           >
             {submitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Check className="w-4 h-4" />
             )}
-            <span>{submitting ? "Placing Order..." : "Place Order"}</span>
+            <span>{submitting ? "جاري تأكيد الطلب..." : "تأكيد الطلب"}</span>
           </button>
 
           <div className="flex items-center justify-center gap-4 text-[11px] text-ink-muted pt-1">
             <span className="flex items-center gap-1">
-              <Truck className="w-3.5 h-3.5 text-burgundy" /> 2–4 Days
+              <Truck className="w-3.5 h-3.5 text-burgundy" /> التوصيل خلال 2–4 أيام
             </span>
             <span className="flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-burgundy" /> Inspect First
+              <ShieldCheck className="w-3.5 h-3.5 text-burgundy" /> الفحص قبل الدفع
             </span>
           </div>
         </div>

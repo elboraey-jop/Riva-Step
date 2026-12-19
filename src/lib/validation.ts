@@ -15,19 +15,37 @@ export function isValidEgyptPhone(raw: string): boolean {
   return EGYPT_PHONE_REGEX.test(normalizeEgyptPhone(raw));
 }
 
-export function generateOrderCode(): string {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  const bytes = new Uint8Array(6);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-    for (let i = 0; i < 6; i++) {
-      code += alphabet[bytes[i] % alphabet.length];
-    }
-  } else {
-    for (let i = 0; i < 6; i++) {
-      code += alphabet[Math.floor(Math.random() * alphabet.length)];
-    }
+export function formatSequentialOrderCode(seq: number): string {
+  const safeSeq = Math.max(1, Math.floor(seq));
+  const blockIndex = Math.floor((safeSeq - 1) / 999);
+  const num = ((safeSeq - 1) % 999) + 1;
+  const letter = String.fromCharCode(65 + (blockIndex % 26));
+  const cyclePrefix =
+    blockIndex >= 26 ? String(Math.floor(blockIndex / 26)) : "";
+  return `RV-${cyclePrefix}${letter}${String(num).padStart(3, "0")}`;
+}
+
+export function parseSequentialOrderCode(code: string): number | null {
+  const m = code.trim().toUpperCase().match(/^RV-(\d*)([A-Z])(\d{3})$/);
+  if (!m) return null;
+  const cycle = m[1] ? Number(m[1]) : 0;
+  const letterIdx = m[2].charCodeAt(0) - 65;
+  const num = Number(m[3]);
+  if (num < 1 || num > 999) return null;
+  return (cycle * 26 + letterIdx) * 999 + num;
+}
+
+export function getNextSequentialOrderCode(
+  existingIds: Iterable<string>
+): string {
+  let maxSeq = 0;
+  for (const id of existingIds) {
+    const seq = parseSequentialOrderCode(id);
+    if (seq && seq > maxSeq) maxSeq = seq;
   }
-  return `RV-${code}`;
+  return formatSequentialOrderCode(maxSeq + 1);
+}
+
+export function generateOrderCode(): string {
+  return formatSequentialOrderCode(1);
 }

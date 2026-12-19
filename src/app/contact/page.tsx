@@ -10,6 +10,7 @@ import {
   Send,
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { isValidEgyptPhone, normalizeEgyptPhone } from "@/lib/validation";
 
 export default function ContactPage() {
@@ -18,6 +19,7 @@ export default function ContactPage() {
   const [phone, setPhone] = useState("");
   const [msg, setMsg] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
 
@@ -34,6 +36,11 @@ export default function ContactPage() {
       return;
     }
 
+    if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError("Please complete the verification check before sending.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch("/api/contact", {
@@ -43,6 +50,7 @@ export default function ContactPage() {
           name: name.trim(),
           phone: cleanPhone,
           message: msg.trim(),
+          turnstileToken: turnstileToken || undefined,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -201,6 +209,7 @@ export default function ContactPage() {
             placeholder="Ask about sizing, colors, or order status..."
             className="w-full p-3.5 bg-cream border border-border text-sm focus:outline-none focus:border-burgundy"
           />
+          <TurnstileWidget onToken={setTurnstileToken} />
           <button
             type="submit"
             disabled={submitting}
