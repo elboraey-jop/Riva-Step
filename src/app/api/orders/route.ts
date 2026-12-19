@@ -19,6 +19,10 @@ import {
 } from "@/lib/validation";
 import { notifyNewOrder } from "@/lib/notifications";
 import { reportError } from "@/lib/monitoring";
+import {
+  computeCouponDiscount,
+  computeShippingFee,
+} from "@/lib/orderPricing";
 import type {
   Coupon,
   Order,
@@ -55,64 +59,6 @@ function parseShoeSize(variantLabel?: string): number | null {
   if (!variantLabel) return null;
   const m = variantLabel.match(/\d{2}/);
   return m ? Number(m[0]) : null;
-}
-
-function computeShippingFee(
-  shipping: ShippingConfig,
-  governorate: string,
-  afterDiscount: number
-): number {
-  if (
-    shipping.freeShippingEnabled &&
-    afterDiscount >= shipping.freeShippingThreshold &&
-    afterDiscount > 0
-  ) {
-    return 0;
-  }
-  const gov = shipping.governorates.find(
-    (g) => g.nameAr === governorate && g.active
-  );
-  return gov ? gov.fee : shipping.defaultFee;
-}
-
-function computeCouponDiscount(
-  subtotal: number,
-  promoCode: string | undefined,
-  coupon: Coupon | null,
-  settings: SiteSettings
-): { discountAmount: number; appliedCode?: string } {
-  const cleanCode = promoCode?.trim().toUpperCase();
-  if (!cleanCode) return { discountAmount: 0 };
-
-  if (coupon && coupon.active) {
-    const expired =
-      coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now();
-    const maxedOut = coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses;
-    if (!expired && !maxedOut && subtotal >= (coupon.minOrder || 0)) {
-      const amt =
-        coupon.type === "fixed"
-          ? Math.min(subtotal, Math.round(coupon.value))
-          : Math.round((subtotal * coupon.value) / 100);
-      return { discountAmount: Math.max(0, amt), appliedCode: coupon.code };
-    }
-    return { discountAmount: 0 };
-  }
-
-  // Fallback to legacy single promo in settings
-  if (
-    settings.promoActive &&
-    settings.promoCode &&
-    cleanCode === settings.promoCode.trim().toUpperCase()
-  ) {
-    return {
-      discountAmount: Math.round(
-        (subtotal * settings.promoDiscountPercent) / 100
-      ),
-      appliedCode: cleanCode,
-    };
-  }
-
-  return { discountAmount: 0 };
 }
 
 export async function POST(req: NextRequest) {
@@ -318,7 +264,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ order: createdOrder, mode: "server" }, { status: 201 });
     }
 
-    // ==================== FALLBACK PATH (BEFORE FIREBASE_PRIVATE_KEY IS CONFIGURED) ====================
+    // Production orders MUST be created by the server with the Admin SDK so that
+    // stock, coupon usage, and totals stay atomic. Never fall back to letting the
+    // browser write orders directly to Firestore in production.
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        {
+          error:
+            "Ordering service is temporarily unavailable. Please contact us on WhatsApp.",
+        },
+        { status: 503 }
+      );
+    }
+
+    // ==================== FALLBACK PATH (LOCAL DEV ONLY, NO ADMIN SDK) ====================
     // Still validates prices & totals server-side against live Firestore REST catalog!
     const orderId = formatSequentialOrderCode(1);
     const [catalog, settings, shipping, coupon] = await Promise.all([

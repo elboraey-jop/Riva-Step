@@ -7,7 +7,8 @@ import { useAdminAuth } from "@/context/AdminAuthContext";
 import { useRivaStore } from "@/context/RivaStoreContext";
 
 export function AdminLoginView() {
-  const { login, loginPreviewQuick, authMode } = useAdminAuth();
+  const { login, loginPreviewQuick, authMode, previewEnabled } =
+    useAdminAuth();
   const { showToast } = useRivaStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -114,7 +115,7 @@ export function AdminLoginView() {
             <span>{submitting ? "جاري التحقق..." : "تسجيل الدخول"}</span>
           </button>
 
-          {authMode === "preview" && (
+          {authMode === "preview" && previewEnabled && (
             <div className="pt-3 border-t border-border/80 space-y-2.5 text-center">
               <p className="text-[11px] text-ink-muted leading-relaxed">
                 وضع المعاينة المحلي — لربط حساب حقيقي أضف إعدادات المصادقة في ملف البيئة

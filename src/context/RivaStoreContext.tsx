@@ -335,7 +335,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             ? {
                 ...SEED_SETTINGS,
                 ...parsed.settings,
-                workingHours: DEFAULT_WORKING_HOURS,
+                workingHours:
+                  parsed.settings.workingHours || DEFAULT_WORKING_HOURS,
                 announcementText:
                   parsed.settings.announcementText === LEGACY_ANNOUNCEMENT
                     ? SEED_SETTINGS.announcementText
@@ -353,7 +354,10 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             : [];
           setState({
             products: normalizedProducts,
-            orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+            orders:
+              !isFirebaseConfigured && Array.isArray(parsed.orders)
+                ? parsed.orders
+                : [],
             shipping: parsed.shipping ?? SEED_SHIPPING,
             settings: hydratedSettings,
             merchandising: parsed.merchandising ?? EMPTY_MERCHANDISING,
@@ -362,7 +366,9 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
               : [],
             coupons: parsed.coupons?.length ? parsed.coupons : DEFAULT_COUPONS,
             reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
-            messages: parsed.messages ?? [],
+            messages: !isFirebaseConfigured
+              ? (parsed.messages ?? [])
+              : [],
             cart: parsed.cart ?? [],
             wishlist: parsed.wishlist ?? [],
             customer: parsed.customer ?? null,
@@ -380,7 +386,12 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      // Never persist customer PII (orders/messages) to localStorage when the
+      // cloud database is the source of truth for admin data.
+      const toPersist = isFirebaseConfigured
+        ? { ...state, orders: [], messages: [] }
+        : state;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersist));
     } catch (e) {
       console.error("Failed to persist Riva Step state:", e);
     }
@@ -419,7 +430,13 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
       (data) => {
         setState((prev) => ({
           ...prev,
-          settings: { ...data, workingHours: DEFAULT_WORKING_HOURS },
+          settings: {
+            ...data,
+            workingHours:
+              data.workingHours ||
+              prev.settings.workingHours ||
+              DEFAULT_WORKING_HOURS,
+          },
         }));
       }
     );
@@ -469,6 +486,9 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
             unsubMessages = subscribeMessages((items) => {
               setState((prev) => ({ ...prev, messages: items }));
             });
+          } else {
+            // Clear admin-only PII from memory as soon as the admin signs out.
+            setState((prev) => ({ ...prev, orders: [], messages: [] }));
           }
         })
       : null;
@@ -1185,7 +1205,8 @@ export function RivaStoreProvider({ children }: { children: React.ReactNode }) {
     (next: SiteSettings) => {
       const normalized: SiteSettings = {
         ...next,
-        workingHours: DEFAULT_WORKING_HOURS,
+        workingHours:
+          next.workingHours?.trim() || DEFAULT_WORKING_HOURS,
       };
       setState((prev) => ({ ...prev, settings: normalized }));
       if (isFirebaseConfigured) {

@@ -13,6 +13,7 @@ import {
   Mail,
   Menu,
   Package,
+  ScrollText,
   Settings,
   ShoppingBag,
   Star,
@@ -37,6 +38,7 @@ const ADMIN_NAV = [
   { href: "/admin/reviews", label: "آراء العملاء", icon: Star },
   { href: "/admin/shipping", label: "الشحن", icon: Truck },
   { href: "/admin/settings", label: "الإعدادات", icon: Settings },
+  { href: "/admin/audit", label: "سجل النشاط", icon: ScrollText },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {

@@ -1,6 +1,15 @@
 import type { Order } from "@/types/store";
 import { formatEGP } from "@/data/seed";
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export async function notifyNewOrder(order: Order): Promise<void> {
   const tasks: Promise<unknown>[] = [];
 
@@ -38,17 +47,27 @@ export async function notifyNewOrder(order: Order): Promise<void> {
   const fromEmail =
     process.env.RESEND_FROM_EMAIL || "Riva Step <orders@rivastep.eg>";
   if (resendKey && adminEmail) {
+    const safe = {
+      id: escapeHtml(order.id),
+      name: escapeHtml(order.customerName),
+      phone: escapeHtml(order.customerPhone),
+      governorate: escapeHtml(order.governorate),
+      city: escapeHtml(order.city),
+      address: escapeHtml(order.address),
+      paymentMethod: escapeHtml(order.paymentMethod.toUpperCase()),
+      paymentReference: escapeHtml(order.paymentReference || ""),
+    };
     const html = `
       <div style="font-family:sans-serif;max-width:560px;margin:auto;color:#221115">
-        <h2 style="color:#6B0F24">New Order ${order.id}</h2>
-        <p><strong>Client:</strong> ${order.customerName} (${order.customerPhone})</p>
-        <p><strong>Address:</strong> ${order.governorate} — ${order.city}, ${order.address}</p>
-        <p><strong>Payment:</strong> ${order.paymentMethod.toUpperCase()} ${order.paymentReference ? `(Ref: ${order.paymentReference})` : ""}</p>
+        <h2 style="color:#6B0F24">New Order ${safe.id}</h2>
+        <p><strong>Client:</strong> ${safe.name} (${safe.phone})</p>
+        <p><strong>Address:</strong> ${safe.governorate} — ${safe.city}, ${safe.address}</p>
+        <p><strong>Payment:</strong> ${safe.paymentMethod} ${order.paymentReference ? `(Ref: ${safe.paymentReference})` : ""}</p>
         <ul>
           ${order.items
             .map(
               (it) =>
-                `<li>${it.nameEn} ${it.variantLabel ? `(${it.variantLabel})` : ""} × ${it.qty} — ${formatEGP(it.price * it.qty)}</li>`
+                `<li>${escapeHtml(it.nameEn)} ${it.variantLabel ? `(${escapeHtml(it.variantLabel)})` : ""} × ${it.qty} — ${formatEGP(it.price * it.qty)}</li>`
             )
             .join("")}
         </ul>

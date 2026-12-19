@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -24,234 +24,37 @@ import {
   X,
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
-import { formatEGP, ORDER_STATUS_META } from "@/data/seed";
-import type { Order, OrderSource, OrderStatus } from "@/types/store";
+import { formatEGP } from "@/data/seed";
 import {
   AdminSelect,
   type AdminSelectOption,
 } from "@/components/admin/AdminSelect";
 
-const PAGE_SIZE = 8;
-const VIP_THRESHOLD = 8000;
-
-const SOURCE_LABELS: Record<OrderSource, string> = {
-  website: "الموقع",
-  whatsapp: "واتساب",
-  instagram: "إنستجرام",
-  tiktok: "تيك توك",
-  phone: "مكالمة",
-};
-
-const shortDateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-  day: "numeric",
-  month: "short",
-});
-
-const mediumDateFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-type Segment = "vip" | "repeat" | "new" | "none";
-
-interface SegmentMeta {
-  label: string;
-  shortLabel: string;
-  badgeClass: string;
-  dotClass: string;
-}
-
-const SEGMENT_META: Record<Segment, SegmentMeta> = {
-  vip: {
-    label: "عميلة مميزة",
-    shortLabel: "مميزة",
-    badgeClass: "bg-gold/15 text-ink border-gold/40",
-    dotClass: "bg-gold",
-  },
-  repeat: {
-    label: "عميلة متكررة",
-    shortLabel: "متكررة",
-    badgeClass: "bg-burgundy/10 text-burgundy border-burgundy/20",
-    dotClass: "bg-burgundy",
-  },
-  new: {
-    label: "عميلة جديدة",
-    shortLabel: "جديدة",
-    badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
-    dotClass: "bg-emerald-500",
-  },
-  none: {
-    label: "بدون أوردر مكتمل",
-    shortLabel: "بدون إتمام",
-    badgeClass: "bg-stone-100 text-stone-600 border-stone-200",
-    dotClass: "bg-stone-400",
-  },
-};
-
-interface CustomerRow {
-  key: string;
-  name: string;
-  phone: string;
-  altPhone: string;
-  governorate: string;
-  city: string;
-  address: string;
-  ordersCount: number;
-  validOrdersCount: number;
-  cancelledCount: number;
-  totalSpent: number;
-  avgOrder: number;
-  units: number;
-  firstOrderAt: number;
-  lastOrderAt: number;
-  lastStatus: OrderStatus;
-  sources: OrderSource[];
-  orders: Order[];
-  segment: Segment;
-}
-
-type SortKey = "spent" | "orders" | "last" | "name";
-type SortDir = "asc" | "desc";
-
-interface SortState {
-  key: SortKey;
-  dir: SortDir;
-}
-
-function orderTime(o: Order): number {
-  const t = new Date(o.createdAt).getTime();
-  return Number.isNaN(t) ? 0 : t;
-}
-
-function orderQty(o: Order): number {
-  return Array.isArray(o.items)
-    ? o.items.reduce((sum, it) => sum + (it.qty || 0), 0)
-    : 0;
-}
-
-function orderItemsSummary(o: Order): string {
-  const items = Array.isArray(o.items) ? o.items : [];
-  if (items.length === 0) return "بدون تفاصيل منتجات";
-  const first = items[0];
-  const firstName = first.nameEn || first.nameAr || "منتج";
-  return items.length > 1
-    ? `${firstName} + ${items.length - 1} منتج آخر`
-    : firstName;
-}
-
-function phoneDigits(phone: string): string {
-  return (phone || "").replace(/\D/g, "");
-}
-
-function customerKey(o: Order): string {
-  const digits = phoneDigits(o.customerPhone);
-  if (digits) return `phone:${digits}`;
-  return `name:${(o.customerName || o.id).trim().toLowerCase()}`;
-}
-
-function whatsappUrl(phone: string): string {
-  let digits = phoneDigits(phone);
-  if (!digits) return "";
-  if (digits.startsWith("0")) {
-    digits = `20${digits.slice(1)}`;
-  } else if (digits.startsWith("1")) {
-    digits = `20${digits}`;
-  } else if (!digits.startsWith("20")) {
-    digits = `2${digits}`;
-  }
-  return `https://wa.me/${digits}`;
-}
-
-function segmentOf(c: {
-  totalSpent: number;
-  validOrdersCount: number;
-}): Segment {
-  if (c.validOrdersCount === 0) return "none";
-  if (c.totalSpent >= VIP_THRESHOLD || c.validOrdersCount >= 5) return "vip";
-  if (c.validOrdersCount >= 2) return "repeat";
-  return "new";
-}
-
-function initialOf(name: string): string {
-  const clean = (name || "").trim();
-  return clean ? clean.charAt(0) : "؟";
-}
-
-function avatarTone(segment: Segment): string {
-  switch (segment) {
-    case "vip":
-      return "bg-gold/20 text-ink border border-gold/40";
-    case "repeat":
-      return "bg-burgundy text-cream";
-    case "new":
-      return "bg-burgundy/10 text-burgundy";
-    default:
-      return "bg-stone-100 text-stone-500";
-  }
-}
-
-function formatTimestamp(ts: number): string {
-  if (!ts) return "—";
-  return mediumDateFmt.format(new Date(ts));
-}
-
-function StatusBadge({ status }: { status: OrderStatus }) {
-  const meta = ORDER_STATUS_META[status];
-  return (
-    <span
-      className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${meta.badgeClass}`}
-    >
-      {meta.labelAr}
-    </span>
-  );
-}
-
-function SegmentBadge({ segment }: { segment: Segment }) {
-  const meta = SEGMENT_META[segment];
-  return (
-    <span
-      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${meta.badgeClass}`}
-    >
-      <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
-      {meta.label}
-    </span>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  iconColor,
-  valueColor = "text-ink",
-}: {
-  label: string;
-  value: string;
-  hint: React.ReactNode;
-  icon: React.ComponentType<{ className?: string }>;
-  iconColor: string;
-  valueColor?: string;
-}) {
-  return (
-    <div className="p-4 sm:p-5 rounded-2xl bg-card border border-border">
-      <div className="flex items-center justify-between text-xs text-ink-muted mb-1.5">
-        <span>{label}</span>
-        <Icon className={`w-4 h-4 ${iconColor}`} />
-      </div>
-      <p
-        dir={/^[0-9,.\s]+$/.test(value) ? "ltr" : "rtl"}
-        className={`text-lg sm:text-xl font-num font-bold ${valueColor} ${
-          /^[0-9,.\s]+$/.test(value) ? "text-right" : ""
-        }`}
-      >
-        {value}
-      </p>
-      <p className="text-[10px] text-ink-muted mt-1.5">{hint}</p>
-    </div>
-  );
-}
+import {
+  PAGE_SIZE,
+  SOURCE_LABELS,
+  VIP_THRESHOLD,
+  avatarTone,
+  customerKey,
+  formatTimestamp,
+  initialOf,
+  orderItemsSummary,
+  orderQty,
+  orderTime,
+  phoneDigits,
+  segmentOf,
+  shortDateFmt,
+  whatsappUrl,
+  type CustomerRow,
+  type Segment,
+  type SortKey,
+  type SortState,
+} from "@/components/admin/customers/customersUtils";
+import {
+  KpiCard,
+  SegmentBadge,
+  StatusBadge,
+} from "@/components/admin/customers/CustomersPrimitives";
 
 export default function AdminCustomersPage() {
   const { orders } = useRivaStore();
@@ -1263,3 +1066,4 @@ export default function AdminCustomersPage() {
     </div>
   );
 }
+

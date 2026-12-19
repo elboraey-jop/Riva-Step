@@ -6,6 +6,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 export const runtime = "nodejs";
 
 const ALLOWED_FOLDERS = new Set(["riva-step/products", "riva-step/cutouts"]);
+const ALLOWED_FORMATS = "jpg,png,webp";
 
 export async function POST(req: NextRequest) {
   try {
@@ -45,13 +46,14 @@ export async function POST(req: NextRequest) {
     }
 
     const timestamp = Math.floor(Date.now() / 1000);
-    const paramsToSign = `folder=${requestedFolder}&timestamp=${timestamp}${apiSecret}`;
+    const paramsToSign = `allowed_formats=${ALLOWED_FORMATS}&folder=${requestedFolder}&timestamp=${timestamp}${apiSecret}`;
     const signature = createHash("sha1").update(paramsToSign).digest("hex");
 
     return NextResponse.json({
       apiKey,
       cloudName,
       folder: requestedFolder,
+      allowedFormats: ALLOWED_FORMATS,
       signature,
       timestamp,
     });

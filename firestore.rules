@@ -11,8 +11,7 @@ service cloud.firestore {
     //   - Admin authorization NEVER treats arbitrary `request.auth != null` as admin.
     //   - An authenticated user is an admin only if:
     //       1) They have the Firebase Auth custom claim `admin == true`, OR
-    //       2) Their UID matches the bootstrap owner UID, OR
-    //       3) A server/console-managed document exists at `admins/{uid}`.
+    //       2) A server/console-managed document exists at `admins/{uid}`.
     //   - `admins/{uid}` is strictly write-denied from clients to prevent privilege escalation.
     //
     // Collection: admins/{uid}
@@ -111,7 +110,6 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null && (
         ('admin' in request.auth.token && request.auth.token.admin == true) ||
-        request.auth.uid == 'ZikKUcbtARhhd43lB6VxLC3uw273' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -434,25 +432,17 @@ service cloud.firestore {
       allow delete: if isAdmin() && docId in ['shipping', 'settings', 'merchandising'];
     }
 
-    // Orders (contains PII):
-    // - Both `get` and `list` are strictly admin-only (tracking uses POST /api/orders/track)
-    // - Public create allowed only with status == 'new', stockRestored != true, and valid schema
-    // - Verified admins may create with any valid status, update (preserving id/createdAt), and delete
+    // Orders (contains PII and pricing):
+    // - Read is strictly admin-only (tracking uses POST /api/orders/track)
+    // - Create is admin-only: public orders MUST be created by the server with
+    //   the Admin SDK (which bypasses these rules after verifying prices,
+    //   coupons, and stock atomically). This prevents forged totals/status.
+    // - Verified admins may create/update (preserving id/createdAt) and delete
     match /orders/{orderId} {
       allow read: if isAdmin();
-      allow create: if isValidOrderBase(request.resource.data, orderId) &&
-                       (
-                         (
-                           request.resource.data.status == 'new' &&
-                           (!('stockRestored' in request.resource.data) ||
-                            request.resource.data.stockRestored == null ||
-                            request.resource.data.stockRestored == false)
-                         ) ||
-                         (
-                           isAdmin() &&
-                           request.resource.data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled']
-                         )
-                       );
+      allow create: if isAdmin() &&
+                       isValidOrderBase(request.resource.data, orderId) &&
+                       request.resource.data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'];
       allow update: if isAdmin() &&
                        isValidOrderBase(request.resource.data, orderId) &&
                        request.resource.data.status in ['new', 'confirmed', 'preparing', 'shipping', 'delivered', 'cancelled'] &&

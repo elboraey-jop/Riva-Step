@@ -30,6 +30,12 @@ export async function POST(req: NextRequest) {
 
     const adminDb = getAdminDb();
     if (!adminDb) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Unable to look up your order right now." },
+          { status: 503 }
+        );
+      }
       return NextResponse.json(
         { found: false, mode: "local_fallback" },
         { status: 200 }

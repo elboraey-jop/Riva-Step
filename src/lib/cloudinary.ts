@@ -81,6 +81,7 @@ type SignatureResponse = {
   apiKey?: string;
   cloudName?: string;
   folder?: string;
+  allowedFormats?: string;
   signature?: string;
   timestamp?: number;
   error?: string;
@@ -134,6 +135,7 @@ export async function uploadImageToCloudinary(
       !sig.apiKey ||
       !sig.cloudName ||
       !sig.folder ||
+      !sig.allowedFormats ||
       !sig.signature ||
       !sig.timestamp
     ) {
@@ -144,6 +146,7 @@ export async function uploadImageToCloudinary(
     formData.append("file", uploadFile);
     formData.append("api_key", sig.apiKey);
     formData.append("folder", sig.folder);
+    formData.append("allowed_formats", sig.allowedFormats);
     formData.append("signature", sig.signature);
     formData.append("timestamp", String(sig.timestamp));
 
@@ -197,6 +200,7 @@ export async function uploadReceiptToCloudinary(file: File): Promise<string> {
       sig.apiKey &&
       sig.cloudName &&
       sig.folder &&
+      sig.allowedFormats &&
       sig.signature &&
       sig.timestamp
     ) {
@@ -204,6 +208,7 @@ export async function uploadReceiptToCloudinary(file: File): Promise<string> {
       formData.append("file", file);
       formData.append("api_key", sig.apiKey);
       formData.append("folder", sig.folder);
+      formData.append("allowed_formats", sig.allowedFormats);
       formData.append("signature", sig.signature);
       formData.append("timestamp", String(sig.timestamp));
 

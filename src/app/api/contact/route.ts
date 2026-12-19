@@ -71,6 +71,12 @@ export async function POST(req: NextRequest) {
     if (adminDb) {
       await adminDb.doc(`messages/${id}`).set(payload);
     } else {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Unable to send your message right now." },
+          { status: 503 }
+        );
+      }
       const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
       if (projectId) {
         await fetch(

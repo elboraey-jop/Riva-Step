@@ -15,6 +15,7 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase";
+import { logAdminAction } from "@/lib/adminClient";
 import type {
   ContactMessage,
   Coupon,
@@ -298,7 +299,6 @@ export function subscribeProducts(
   return onSnapshot(
     collection(db, "products"),
     (snap) => {
-      if (snap.empty) return;
       const items = snap.docs
         .map((d) => d.data() as Product)
         .sort((a, b) => a.shopOrder - b.shopOrder);
@@ -391,12 +391,15 @@ export async function saveCouponToFirestore(coupon: Coupon): Promise<void> {
       active: Boolean(coupon.active),
     })
   );
+  void logAdminAction("coupon.save", cleanCode);
 }
 
 export async function deleteCouponFromFirestore(code: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
-  await deleteDoc(doc(db, "coupons", code.trim().toUpperCase()));
+  const cleanCode = code.trim().toUpperCase();
+  await deleteDoc(doc(db, "coupons", cleanCode));
+  void logAdminAction("coupon.delete", cleanCode);
 }
 
 export function subscribeReviews(
@@ -408,7 +411,6 @@ export function subscribeReviews(
   return onSnapshot(
     collection(db, "reviews"),
     (snap) => {
-      if (snap.empty) return;
       onData(snap.docs.map((d) => d.data() as CustomerReview));
     },
     (err) => onError?.(err)
@@ -433,12 +435,14 @@ export async function saveReviewToFirestore(
       createdAt: review.createdAt || new Date().toISOString(),
     })
   );
+  void logAdminAction("review.save", review.id);
 }
 
 export async function deleteReviewFromFirestore(id: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
   await deleteDoc(doc(db, "reviews", id));
+  void logAdminAction("review.delete", id);
 }
 
 export function subscribeMessages(
@@ -468,12 +472,14 @@ export async function markMessageReadInFirestore(
   const db = getFirebaseDb();
   if (!db) return;
   await updateDoc(doc(db, "messages", id), { read });
+  void logAdminAction("message.read", id, { read });
 }
 
 export async function deleteMessageFromFirestore(id: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
   await deleteDoc(doc(db, "messages", id));
+  void logAdminAction("message.delete", id);
 }
 
 export async function saveProductToFirestore(product: Product): Promise<void> {
@@ -481,6 +487,7 @@ export async function saveProductToFirestore(product: Product): Promise<void> {
   if (!db) return;
   const safe = sanitizeProductForFirestore(product);
   await setDoc(doc(db, "products", safe.id), safe);
+  void logAdminAction("product.save", safe.id);
 }
 
 export async function updateProductInFirestore(
@@ -500,12 +507,14 @@ export async function updateProductInFirestore(
     }
   }
   await updateDoc(doc(db, "products", id), filtered);
+  void logAdminAction("product.update", id, { keys: Object.keys(filtered) });
 }
 
 export async function deleteProductFromFirestore(id: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
   await deleteDoc(doc(db, "products", id));
+  void logAdminAction("product.delete", id);
 }
 
 export async function batchSaveProductOrder(
@@ -520,6 +529,7 @@ export async function batchSaveProductOrder(
     });
   }
   await batch.commit();
+  void logAdminAction("product.reorder", "products", { count: updates.length });
 }
 
 export async function saveOrderToFirestore(order: Order): Promise<void> {
@@ -527,6 +537,7 @@ export async function saveOrderToFirestore(order: Order): Promise<void> {
   if (!db) return;
   const safe = sanitizeOrderForFirestore(order);
   await setDoc(doc(db, "orders", safe.id), safe);
+  void logAdminAction("order.save", safe.id);
 }
 
 export async function updateOrderStatusInFirestore(
@@ -537,12 +548,14 @@ export async function updateOrderStatusInFirestore(
   if (!db) return;
   const safeStatus = VALID_ORDER_STATUS.has(status) ? status : "new";
   await updateDoc(doc(db, "orders", orderId), { status: safeStatus });
+  void logAdminAction("order.status", orderId, { status: safeStatus });
 }
 
 export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
   const db = getFirebaseDb();
   if (!db) return;
   await deleteDoc(doc(db, "orders", orderId));
+  void logAdminAction("order.delete", orderId);
 }
 
 export async function saveConfigDoc(
@@ -558,6 +571,7 @@ export async function saveConfigDoc(
         ? sanitizeSettingsForFirestore(data as SiteSettings)
         : sanitizeMerchandisingForFirestore(data as HomeMerchandising);
   await setDoc(doc(db, "config", docId), safe);
+  void logAdminAction("config.save", docId);
 }
 
 export async function seedFirestoreWithDefaults(payload: {
@@ -592,4 +606,5 @@ export async function seedFirestoreWithDefaults(payload: {
     sanitizeMerchandisingForFirestore(payload.merchandising)
   );
   await batch.commit();
+  void logAdminAction("database.seed", "defaults");
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb, verifyAdminBearerToken } from "@/lib/firebaseAdmin";
+import { writeAuditLog } from "@/lib/auditServer";
 import type { Order, OrderStatus, Product } from "@/types/store";
 
 export const runtime = "nodejs";
@@ -95,6 +96,7 @@ export async function POST(req: NextRequest) {
       }
     });
 
+    await writeAuditLog(adminDb, admin, "order.status", orderId, { status });
     return NextResponse.json({ ok: true, mode: "server" });
   } catch (err) {
     if (err instanceof Error && err.message === "ORDER_NOT_FOUND") {

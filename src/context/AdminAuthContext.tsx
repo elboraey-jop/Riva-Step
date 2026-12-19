@@ -13,6 +13,7 @@ import {
   signOut,
 } from "firebase/auth";
 import { getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
+import { verifyAdminSession } from "@/lib/adminClient";
 
 const PREVIEW_SESSION_KEY = "riva_admin_preview_session";
 
@@ -25,6 +26,7 @@ interface AdminAuthContextValue {
   user: AdminUser | null;
   loading: boolean;
   authMode: "firebase" | "preview";
+  previewEnabled: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginPreviewQuick: () => void;
   logout: () => Promise<void>;
@@ -59,10 +61,18 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const authMode: "firebase" | "preview" = isFirebaseConfigured
     ? "firebase"
     : "preview";
+  // Local preview mode is strictly development-only. Production always requires
+  // Firebase Authentication + server-verified admin authorization.
+  const previewAllowed =
+    !isFirebaseConfigured && process.env.NODE_ENV !== "production";
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
       const timer = setTimeout(() => {
+        if (!previewAllowed) {
+          setLoading(false);
+          return;
+        }
         try {
           const raw = window.sessionStorage.getItem(PREVIEW_SESSION_KEY);
           if (raw) {
@@ -84,65 +94,93 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       return () => clearTimeout(timer);
     }
 
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
-      if (fbUser) {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      const verified = await verifyAdminSession();
+      if (verified.isAdmin) {
         setUser({
-          email: fbUser.email ?? "admin@rivastep.eg",
+          email: fbUser.email ?? verified.email ?? "admin@rivastep.eg",
           uid: fbUser.uid,
         });
       } else {
         setUser(null);
+        try {
+          await signOut(auth);
+        } catch {
+          // ignore sign-out errors after a failed authorization check
+        }
       }
       setLoading(false);
     });
 
     return () => unsub();
-  }, []);
+  }, [previewAllowed]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const cleanEmail = email.trim();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      throw new Error("أدخل بريداً إلكترونياً صحيحاً");
-    }
-    if (!password || password.length < 4) {
-      throw new Error("كلمة المرور يجب ألا تقل عن 4 أحرف");
-    }
-
-    if (!isFirebaseConfigured) {
-      const previewUser: AdminUser = {
-        email: cleanEmail,
-        uid: "preview-admin",
-      };
-      try {
-        window.sessionStorage.setItem(
-          PREVIEW_SESSION_KEY,
-          JSON.stringify(previewUser)
-        );
-      } catch {
-        // ignore
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const cleanEmail = email.trim();
+      if (!cleanEmail || !cleanEmail.includes("@")) {
+        throw new Error("أدخل بريداً إلكترونياً صحيحاً");
       }
-      setUser(previewUser);
-      return;
-    }
+      if (!password || password.length < 4) {
+        throw new Error("كلمة المرور يجب ألا تقل عن 4 أحرف");
+      }
 
-    const auth = getFirebaseAuth();
-    if (!auth) {
-      throw new Error("إعدادات Firebase غير مكتملة");
-    }
+      if (!isFirebaseConfigured) {
+        if (!previewAllowed) {
+          throw new Error("إعدادات Firebase غير مكتملة على هذا النشر");
+        }
+        const previewUser: AdminUser = {
+          email: cleanEmail,
+          uid: "preview-admin",
+        };
+        try {
+          window.sessionStorage.setItem(
+            PREVIEW_SESSION_KEY,
+            JSON.stringify(previewUser)
+          );
+        } catch {
+          // ignore
+        }
+        setUser(previewUser);
+        return;
+      }
 
-    try {
-      await signInWithEmailAndPassword(auth, cleanEmail, password);
-    } catch (err: unknown) {
-      const fbCode =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: string }).code)
-          : undefined;
-      throw new Error(mapFirebaseAuthError(fbCode));
-    }
-  }, []);
+      const auth = getFirebaseAuth();
+      if (!auth) {
+        throw new Error("إعدادات Firebase غير مكتملة");
+      }
+
+      try {
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
+      } catch (err: unknown) {
+        const fbCode =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: string }).code)
+            : undefined;
+        throw new Error(mapFirebaseAuthError(fbCode));
+      }
+
+      const verified = await verifyAdminSession();
+      if (!verified.isAdmin) {
+        try {
+          await signOut(auth);
+        } catch {
+          // ignore
+        }
+        throw new Error("هذا الحساب لا يملك صلاحية الدخول للوحة الإدارة");
+      }
+    },
+    [previewAllowed]
+  );
 
   const loginPreviewQuick = useCallback(() => {
-    if (isFirebaseConfigured) return;
+    if (isFirebaseConfigured || !previewAllowed) return;
     const previewUser: AdminUser = {
       email: "admin@rivastep.eg",
       uid: "preview-admin",
@@ -156,7 +194,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
     setUser(previewUser);
-  }, []);
+  }, [previewAllowed]);
 
   const logout = useCallback(async () => {
     if (!isFirebaseConfigured) {
@@ -176,7 +214,15 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AdminAuthContext.Provider
-      value={{ user, loading, authMode, login, loginPreviewQuick, logout }}
+      value={{
+        user,
+        loading,
+        authMode,
+        previewEnabled: previewAllowed,
+        login,
+        loginPreviewQuick,
+        logout,
+      }}
     >
       {children}
     </AdminAuthContext.Provider>

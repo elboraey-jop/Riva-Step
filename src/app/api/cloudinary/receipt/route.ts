@@ -5,6 +5,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 export const runtime = "nodejs";
 
 const RECEIPT_FOLDER = "riva-step/receipts";
+const ALLOWED_FORMATS = "jpg,png,webp";
 
 export async function POST(req: NextRequest) {
   try {
@@ -29,13 +30,14 @@ export async function POST(req: NextRequest) {
     }
 
     const timestamp = Math.floor(Date.now() / 1000);
-    const paramsToSign = `folder=${RECEIPT_FOLDER}&timestamp=${timestamp}${apiSecret}`;
+    const paramsToSign = `allowed_formats=${ALLOWED_FORMATS}&folder=${RECEIPT_FOLDER}&timestamp=${timestamp}${apiSecret}`;
     const signature = createHash("sha1").update(paramsToSign).digest("hex");
 
     return NextResponse.json({
       apiKey,
       cloudName,
       folder: RECEIPT_FOLDER,
+      allowedFormats: ALLOWED_FORMATS,
       signature,
       timestamp,
     });

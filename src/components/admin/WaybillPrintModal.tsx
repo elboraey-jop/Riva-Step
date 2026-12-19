@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { toBlob, toPng } from "html-to-image";
 import { Download, Loader2, Printer, Share2, X } from "lucide-react";
 import type { Order, PaymentMethod } from "@/types/store";
 import { useRivaStore } from "@/context/RivaStoreContext";
@@ -97,6 +96,7 @@ export function WaybillPrintModal({
     if (!invoiceRef.current || exporting) return;
     setExporting("png");
     try {
+      const { toPng } = await import("html-to-image");
       const dataUrl = await toPng(invoiceRef.current, {
         quality: 0.98,
         pixelRatio: 2.5,
@@ -116,6 +116,7 @@ export function WaybillPrintModal({
     if (!invoiceRef.current || exporting) return;
     setExporting("share");
     try {
+      const { toBlob } = await import("html-to-image");
       const blob = await toBlob(invoiceRef.current, {
         quality: 0.98,
         pixelRatio: 2.5,

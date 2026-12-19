@@ -9,8 +9,7 @@ import {
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
-const OWNER_ADMIN_UID =
-  process.env.ADMIN_OWNER_UID || "ZikKUcbtARhhd43lB6VxLC3uw273";
+const OWNER_ADMIN_UID = (process.env.ADMIN_OWNER_UID || "").trim();
 
 function resolveServiceAccount(): ServiceAccount | null {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -86,7 +85,10 @@ export async function verifyAdminBearerToken(
   if (adminAuth && adminDb) {
     try {
       const decoded = await adminAuth.verifyIdToken(token);
-      if (decoded.admin === true || decoded.uid === OWNER_ADMIN_UID) {
+      if (
+        decoded.admin === true ||
+        (OWNER_ADMIN_UID && decoded.uid === OWNER_ADMIN_UID)
+      ) {
         return { uid: decoded.uid, email: decoded.email };
       }
       const adminDoc = await adminDb.doc(`admins/${decoded.uid}`).get();
@@ -122,7 +124,7 @@ export async function verifyAdminBearerToken(
     const u = data.users?.[0];
     if (!u?.localId) return null;
 
-    if (u.localId === OWNER_ADMIN_UID) {
+    if (OWNER_ADMIN_UID && u.localId === OWNER_ADMIN_UID) {
       return { uid: u.localId, email: u.email };
     }
 
