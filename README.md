@@ -20,7 +20,7 @@ Luxury online-only women's handbags and footwear storefront with a dedicated Ara
   - Homepage & shop ordering controls (`/admin/merchandising`)
   - 27 Egyptian governorates shipping fees & threshold (`/admin/shipping`)
   - Payment accounts, social links, advanced multi-coupon CRUD, live customer reviews CRUD, contact messages inbox & guarded Firestore sync (`/admin/settings`)
-- **CI**: Ready-to-enable GitHub Actions workflow template (`docs/github-actions-ci.yml`) runs `npx tsc --noEmit`, `npm run lint`, and `npm run build` on every push and PR to `main` (copy it to `.github/workflows/ci.yml` in GitHub UI or after running `gh auth refresh -s workflow`).
+- **CI**: GitHub Actions workflow (`.github/workflows/ci.yml`) runs `npx tsc --noEmit`, `npm run lint`, and `npm run build` on every push and PR to `main`.
 
 ## Local Development
 
