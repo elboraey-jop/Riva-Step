@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Minus, Plus, ShoppingBag, Tag, Trash2, X } from "lucide-react";
+import { Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 import { getProductHref } from "@/lib/slug";
@@ -18,11 +18,6 @@ export function CartDrawer() {
     subtotal,
     discountAmount,
     shipping,
-    promoCode,
-    promoApplied,
-    promoError,
-    applyPromo,
-    removePromo,
     cartOpen,
     setCartOpen,
     updateCartQty,
@@ -30,7 +25,6 @@ export function CartDrawer() {
   } = useRivaStore();
 
   const pathname = usePathname();
-  const [codeInput, setCodeInput] = useState("");
 
   useEffect(() => {
     setCartOpen(false);
@@ -236,77 +230,25 @@ export function CartDrawer() {
             {/* Summary Footer */}
             {cart.length > 0 && (
               <div className="p-5 bg-card border-t border-border space-y-3.5">
-                {promoApplied ? (
-                  <div className="flex items-center justify-between px-3 py-2 bg-blush/60 text-xs">
-                    <span className="flex items-center gap-1.5 font-medium text-burgundy">
-                      <Tag className="w-3.5 h-3.5" />
-                      {promoCode} (-{formatEGP(discountAmount)})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={removePromo}
-                      className="text-ink-muted hover:text-burgundy underline"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={codeInput}
-                        onChange={(e) => setCodeInput(e.target.value)}
-                        placeholder="Promo code (RIVA10)"
-                        className="flex-1 px-3 py-2 bg-cream border border-border text-xs focus:outline-none focus:border-burgundy"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => applyPromo(codeInput)}
-                        className="px-4 py-2 bg-cream-deep text-burgundy text-xs font-semibold hover:bg-burgundy hover:text-cream transition"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                    {promoError && (
-                      <p className="text-[11px] text-red-700 mt-1">{promoError}</p>
-                    )}
-                  </div>
-                )}
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between text-ink-muted">
-                    <span>Subtotal</span>
-                    <span className="font-num font-medium text-ink">
-                      {formatEGP(subtotal)}
-                    </span>
-                  </div>
-                  {discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
-                      <span>Discount</span>
-                      <span className="font-num">-{formatEGP(discountAmount)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-sm font-semibold text-ink pt-2 border-t border-border/70">
-                    <span>Estimated Total</span>
-                    <span className="font-num text-burgundy">
-                      {formatEGP(afterDiscount)}
-                    </span>
-                  </div>
+                <div className="flex items-center justify-between text-sm font-semibold text-ink">
+                  <span>Subtotal</span>
+                  <span className="font-num text-burgundy">
+                    {formatEGP(subtotal)}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-5 gap-2 pt-1">
-                  <Link
-                    href="/cart"
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
                     onClick={() => setCartOpen(false)}
-                    className="col-span-2 py-3 rounded-full border border-border text-ink text-xs font-semibold text-center hover:border-burgundy transition"
+                    className="py-3 px-2 rounded-full border border-border text-ink text-xs font-semibold text-center whitespace-nowrap hover:border-burgundy transition"
                   >
-                    View Bag
-                  </Link>
+                    Continue Shopping
+                  </button>
                   <Link
                     href="/checkout"
                     onClick={() => setCartOpen(false)}
-                    className="col-span-3 py-3 rounded-full bg-burgundy text-cream text-xs font-semibold text-center hover:bg-burgundy-deep transition"
+                    className="py-3 px-2 rounded-full bg-burgundy text-cream text-xs font-semibold text-center whitespace-nowrap hover:bg-burgundy-deep transition"
                   >
                     Checkout
                   </Link>

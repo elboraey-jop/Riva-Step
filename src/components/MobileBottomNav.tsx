@@ -45,6 +45,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile navigation"
+      suppressHydrationWarning
       className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-cream/95 backdrop-blur-lg border-t border-border no-print"
     >
       <div className="h-14 px-2 flex items-center justify-around">

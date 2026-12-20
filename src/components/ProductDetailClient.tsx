@@ -19,6 +19,7 @@ import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 import { decodeSlugParam } from "@/lib/slug";
 import { trackEvent } from "@/lib/analytics";
+import { getSmartRelatedProducts } from "@/lib/relatedProducts";
 import { ProductCard } from "@/components/ProductCard";
 import type { Product } from "@/types/store";
 
@@ -126,14 +127,7 @@ export function ProductDetailClient({
 
   const related = useMemo(() => {
     if (!product) return [];
-    return products
-      .filter(
-        (p) =>
-          p.active &&
-          p.id !== product.id &&
-          p.department === product.department
-      )
-      .slice(0, 4);
+    return getSmartRelatedProducts(product, products, 4);
   }, [products, product]);
 
   if (!product) {
