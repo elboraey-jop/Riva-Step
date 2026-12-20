@@ -9,13 +9,24 @@ import { useRivaStore } from "@/context/RivaStoreContext";
 export function DepartmentPortal() {
   const { products } = useRivaStore();
 
+  const activeBags = products
+    .filter((p) => p.active && p.department === "bags")
+    .sort((a, b) => a.shopOrder - b.shopOrder);
   const featuredBag =
-    products.find((p) => p.active && p.department === "bags" && p.cutoutImage) ??
-    products.find((p) => p.active && p.department === "bags");
+    activeBags.find((p) => p.shopOrder === 7) ??
+    activeBags[6] ??
+    activeBags.find((p) => p.cutoutImage) ??
+    activeBags[0];
+  const activeShoes = products
+    .filter((p) => p.active && p.department === "shoes")
+    .sort((a, b) => a.shopOrder - b.shopOrder);
   const featuredShoe =
-    products.find((p) => p.active && p.department === "shoes" && p.cutoutImage) ??
-    products.find((p) => p.active && p.department === "shoes");
+    activeShoes.find((p) => p.shopOrder === 60) ??
+    activeShoes[59] ??
+    activeShoes.find((p) => p.cutoutImage) ??
+    activeShoes[0];
 
+  const shoeHasCutout = Boolean(featuredShoe?.cutoutImage);
   const bagImg = featuredBag ? featuredBag.cutoutImage || featuredBag.images[0] : "";
   const shoeImg = featuredShoe ? featuredShoe.cutoutImage || featuredShoe.images[0] : "";
 
@@ -81,16 +92,20 @@ export function DepartmentPortal() {
           </div>
 
           {shoeImg && (
-            <div className="relative w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center shrink-0">
+            <div className="relative w-44 h-44 sm:w-56 sm:h-52 flex items-center justify-center shrink-0">
               <Image
                 src={shoeImg}
                 alt={featuredShoe?.nameEn || "Riva Step Footwear"}
                 fill
-                sizes="(max-width: 640px) 160px, 192px"
+                sizes="(max-width: 640px) 176px, 224px"
                 unoptimized={
                   !shoeImg.startsWith("/") && !shoeImg.includes("res.cloudinary.com")
                 }
-                className="object-contain drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] group-hover:scale-105 transition-transform duration-300"
+                className={`object-contain transition-transform duration-300 ${
+                  shoeHasCutout
+                    ? "drop-shadow-[0_18px_20px_rgba(34,17,21,0.16)] scale-105 group-hover:scale-110"
+                    : "mix-blend-multiply scale-[1.22] group-hover:scale-[1.28]"
+                }`}
               />
             </div>
           )}

@@ -250,8 +250,14 @@ export default function AdminProductsPage() {
         );
         setCutoutEditor(prepared);
       }
-    } catch {
-      showToast("تعذر معالجة أو رفع الصورة، حاول مرة أخرى");
+    } catch (err) {
+      console.error("[admin/products] Image processing/upload failed:", err);
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      showToast(
+        target === "cutout"
+          ? `تعذر تفريغ الصورة${detail}`
+          : "تعذر رفع الصورة، حاول مرة أخرى"
+      );
     } finally {
       if (target === "main") setUploadingMain(false);
       else {

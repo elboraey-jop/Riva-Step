@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Heart, Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { ArrowRight, Heart, ShoppingBag, X } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { formatEGP } from "@/data/seed";
 import { getProductHref } from "@/lib/slug";
@@ -19,13 +19,11 @@ export function HeroQuickInspectModal() {
   } = useRivaStore();
 
   const product = products.find((p) => p.id === quickInspectId);
-  const [specsOpen, setSpecsOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<number>(38);
   const [prevInspectId, setPrevInspectId] = useState<string | null>(quickInspectId);
 
   if (quickInspectId !== prevInspectId) {
     setPrevInspectId(quickInspectId);
-    setSpecsOpen(false);
     if (product?.shoeSpecs) {
       const firstAvail = product.shoeSpecs.sizes.find((s) => s.stock > 0)?.size;
       const has38 = product.shoeSpecs.sizes.some(
@@ -229,82 +227,13 @@ export function HeroQuickInspectModal() {
                   </button>
                 </div>
 
-                {(product.bagSpecs || product.shoeSpecs) && (
-                  <div className="mt-5 border-t border-border/80 pt-3 text-left">
-                    <button
-                      type="button"
-                      onClick={() => setSpecsOpen((prev) => !prev)}
-                      className="w-full py-1.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] font-semibold text-ink hover:text-burgundy transition"
-                    >
-                      <span>Specifications</span>
-                      {specsOpen ? (
-                        <Minus className="w-3.5 h-3.5 text-ink-muted" />
-                      ) : (
-                        <Plus className="w-3.5 h-3.5 text-ink-muted" />
-                      )}
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {specsOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.22 }}
-                          className="overflow-hidden"
-                        >
-                          {product.bagSpecs && (
-                            <dl className="pt-2.5 pb-1 space-y-2 text-xs">
-                              <div className="flex justify-between gap-4 border-b border-border/60 pb-1.5">
-                                <dt className="text-ink-muted">Dimensions</dt>
-                                <dd className="font-num font-medium text-ink text-right">
-                                  {product.bagSpecs.dimensions}
-                                </dd>
-                              </div>
-                              <div className="flex justify-between gap-4 border-b border-border/60 pb-1.5">
-                                <dt className="text-ink-muted">Straps</dt>
-                                <dd className="text-ink text-right">
-                                  {product.bagSpecs.strapType}
-                                </dd>
-                              </div>
-                              <div className="flex justify-between gap-4 border-b border-border/60 pb-1.5">
-                                <dt className="text-ink-muted">Material</dt>
-                                <dd className="text-ink text-right">
-                                  {product.bagSpecs.material}
-                                </dd>
-                              </div>
-                              <div className="flex justify-between gap-4">
-                                <dt className="text-ink-muted">Capacity</dt>
-                                <dd className="text-ink text-right">
-                                  {product.bagSpecs.capacityNote}
-                                </dd>
-                              </div>
-                            </dl>
-                          )}
-
-                          {product.shoeSpecs && (
-                            <dl className="pt-2.5 pb-1 space-y-2 text-xs">
-                              <div className="flex justify-between gap-4">
-                                <dt className="text-ink-muted">Available Sizes</dt>
-                                <dd className="font-num font-medium text-ink text-right">
-                                  {availableSizes.map((s) => `EU ${s.size}`).join(", ")}
-                                </dd>
-                              </div>
-                            </dl>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                )}
-
                 <Link
                   href={getProductHref(product)}
                   onClick={() => setQuickInspectId(null)}
-                  className="mt-4 inline-flex items-center justify-center sm:justify-start gap-1.5 text-[11px] tracking-[0.16em] uppercase font-medium text-ink-muted hover:text-burgundy transition"
+                  className="mt-3 w-full sm:w-auto h-11 px-6 rounded-full border border-burgundy/40 bg-card hover:bg-blush/60 hover:border-burgundy inline-flex items-center justify-center gap-2 text-xs tracking-[0.16em] uppercase font-semibold text-burgundy transition"
                 >
                   <span>View Full Piece</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
             </div>

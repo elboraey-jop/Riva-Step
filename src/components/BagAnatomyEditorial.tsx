@@ -14,9 +14,14 @@ const LEFT_SPECS = [
 
 export function BagAnatomyEditorial() {
   const { products } = useRivaStore();
+  const activeBags = products
+    .filter((p) => p.active && p.department === "bags")
+    .sort((a, b) => a.shopOrder - b.shopOrder);
   const bag =
-    products.find((p) => p.active && p.department === "bags" && p.cutoutImage) ??
-    products.find((p) => p.active && p.department === "bags");
+    activeBags.find((p) => p.shopOrder === 11) ??
+    activeBags[10] ??
+    activeBags.find((p) => p.cutoutImage) ??
+    activeBags[0];
 
   if (!bag) return null;
 

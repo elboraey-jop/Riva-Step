@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { ProductCard } from "@/components/ProductCard";
-import type { Department } from "@/types/store";
+import type { Department, Product } from "@/types/store";
 
 interface ShopCatalogClientProps {
   initialDepartment?: "all" | Department;
@@ -25,6 +25,22 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "price-asc", label: "Price: Low to High" },
   { value: "price-desc", label: "Price: High to Low" },
 ];
+
+const getShoeAvailability = (product: Product) => {
+  const sizes = product.shoeSpecs?.sizes ?? [];
+  let availableSizes = 0;
+  let totalStock = 0;
+  for (const s of sizes) {
+    if (s.stock > 0) {
+      availableSizes += 1;
+      totalStock += s.stock;
+    }
+  }
+  if (sizes.length === 0 && product.stock > 0) {
+    totalStock = product.stock;
+  }
+  return { availableSizes, totalStock };
+};
 
 export function ShopCatalogClient({
   initialDepartment = "all",
@@ -88,6 +104,16 @@ export function ShopCatalogClient({
       sorted.sort((a, b) => {
         if (a.department !== b.department) {
           return a.department === "bags" ? -1 : 1;
+        }
+        if (a.department === "shoes") {
+          const avA = getShoeAvailability(a);
+          const avB = getShoeAvailability(b);
+          if (avA.availableSizes !== avB.availableSizes) {
+            return avB.availableSizes - avA.availableSizes;
+          }
+          if (avA.totalStock !== avB.totalStock) {
+            return avB.totalStock - avA.totalStock;
+          }
         }
         return a.shopOrder - b.shopOrder;
       });

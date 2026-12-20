@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRivaStore } from "@/context/RivaStoreContext";
 import { ProductCard } from "@/components/ProductCard";
 
@@ -14,6 +14,16 @@ export function BurgundyShowcaseBand() {
   const [tab, setTab] = useState<CollectionTab>("best");
   const [dept, setDept] = useState<DeptFilter>("all");
   const rowRef = useRef<HTMLDivElement>(null);
+
+  const scrollRow = (direction: "prev" | "next") => {
+    const el = rowRef.current;
+    if (!el) return;
+    const step = el.clientWidth;
+    el.scrollBy({
+      left: direction === "next" ? step : -step,
+      behavior: "smooth",
+    });
+  };
 
   useEffect(() => {
     if (rowRef.current) {
@@ -30,21 +40,30 @@ export function BurgundyShowcaseBand() {
           ? merchandising.newArrivalIds
           : merchandising.editorsPickIds;
 
-    const list = ids
+    const curated = ids
       .map((id) => byId.get(id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p && p.active));
 
-    const filtered =
-      dept === "all" ? list : list.filter((p) => p.department === dept);
-
-    if (filtered.length >= 6) return filtered.slice(0, 6);
     const extras = products.filter(
-      (p) =>
-        p.active &&
-        (dept === "all" ? true : p.department === dept) &&
-        !filtered.some((f) => f.id === p.id)
+      (p) => p.active && !curated.some((f) => f.id === p.id)
     );
-    return [...filtered, ...extras].slice(0, 6);
+
+    const ordered = [...curated, ...extras];
+
+    if (dept === "all") {
+      const bags = ordered.filter((p) => p.department === "bags");
+      const shoes = ordered.filter((p) => p.department === "shoes");
+      const interleaved: typeof ordered = [];
+      const maxLen = Math.max(bags.length, shoes.length);
+      for (let i = 0; i < maxLen && interleaved.length < 8; i++) {
+        if (i < bags.length) interleaved.push(bags[i]);
+        if (interleaved.length >= 8) break;
+        if (i < shoes.length) interleaved.push(shoes[i]);
+      }
+      return interleaved;
+    }
+
+    return ordered.filter((p) => p.department === dept).slice(0, 8);
   }, [products, merchandising, tab, dept]);
 
   return (
@@ -98,21 +117,39 @@ export function BurgundyShowcaseBand() {
           </div>
         </div>
 
-        {/* Horizontal Swipeable LazyRow on Mobile -> 4-Col Grid on Desktop */}
-        <div
-          ref={rowRef}
-          className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-4 px-4 pb-1 lg:grid lg:grid-cols-4 lg:gap-5 lg:mx-0 lg:px-0 lg:overflow-visible"
-        >
-          {displayed.map((product, idx) => (
-            <div
-              key={product.id}
-              className={`snap-start shrink-0 w-[58vw] max-w-[230px] sm:w-[38vw] sm:max-w-[250px] lg:w-auto lg:max-w-none ${
-                idx >= 4 ? "lg:hidden" : ""
-              }`}
-            >
-              <ProductCard product={product} darkSurface />
-            </div>
-          ))}
+        {/* Horizontal Swipeable LazyRow on Mobile & Desktop */}
+        <div className="relative group/row">
+          <button
+            type="button"
+            onClick={() => scrollRow("prev")}
+            aria-label="Previous products"
+            className="hidden lg:flex absolute -left-4 top-[38%] -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-cream/95 text-burgundy border border-gold-light/40 shadow-lg items-center justify-center opacity-0 group-hover/row:opacity-100 focus:opacity-100 transition hover:bg-gold-light hover:text-burgundy"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+
+          <div
+            ref={rowRef}
+            className="flex gap-3.5 lg:gap-5 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-4 px-4 lg:mx-0 lg:px-0 pb-1 scroll-smooth"
+          >
+            {displayed.map((product) => (
+              <div
+                key={product.id}
+                className="snap-start shrink-0 w-[58vw] max-w-[230px] sm:w-[38vw] sm:max-w-[250px] lg:w-[calc((100%-60px)/4)] lg:max-w-none"
+              >
+                <ProductCard product={product} darkSurface />
+              </div>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => scrollRow("next")}
+            aria-label="Next products"
+            className="hidden lg:flex absolute -right-4 top-[38%] -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-cream/95 text-burgundy border border-gold-light/40 shadow-lg items-center justify-center opacity-0 group-hover/row:opacity-100 focus:opacity-100 transition hover:bg-gold-light hover:text-burgundy"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
         </div>
 
         <div className="mt-7 sm:mt-9 flex justify-center">
